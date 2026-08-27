@@ -48,6 +48,24 @@ chmod +x install.sh
 
 This installs the command as fetchpaper in your system path.
 
+### Shell compatibility (bash, zsh, fish)
+
+The installer works from any directory and under any shell. It:
+
+- checks that the required tools are present
+- installs to /usr/local/bin, falling back to ~/.local/bin if sudo is not available
+- appends the install directory to your PATH in ~/.bashrc and ~/.zshrc if it is not already there
+
+fetchpaper itself is a Bash script with a `#!/bin/bash` shebang, so it always runs
+under Bash regardless of your interactive shell. zsh and fish users just need the
+install directory on PATH, which the installer handles.
+
+If you use fish, add the path manually:
+
+```fish
+fish_add_path /usr/local/bin
+```
+
 ## Usage
 
 Run the tool from any directory:
