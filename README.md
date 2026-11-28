@@ -89,23 +89,20 @@ leave it in the inbox and decide later.
 what contains you, what you are in, and what is under the cursor.
 
 ```
- inbox › Deep Residual Learning for Image Recognition
-
-   inbox          ▪ Deep Residual Learning for…  ch3    Deep Residual Learning
-   projects       ▪ Denoising Diffusion Probab…  ch3    for Image Recognition
-                  ▪ Reinforcement learning in …
-                  ▪ Autogenous welding in airp…  ch4    Kaiming He, Xiangyu Zhang,
-                                                        Shaoqing Ren, Jian Sun
-                                                        2016  ·  preprint
-                                                        arXiv:1512.03385
-                                                        #vision
-
-                                                        Deeper neural networks are
-                                                        more difficult to train…
-
-                                                        in ch3
-
-  INBOX  jk · l open · h back · / find · a attach · y bib · t cite      1/24
+╭───────────────────┬─ fetchpaper › inbox › Deep Residual Learning ───────────┬──────────────────────────╮
+│   inbox           │  ▪ Deep Residual Learning for Image Recognition     ch3 │ Deep Residual Learning   │
+│   projects        │  ▪ Denoising Diffusion Probabilistic Models         ch3 │ for Image Recognition    │
+│                   │  ▪ Reinforcement learning in robotics: A survey         │                          │
+│                   │  ▪ Autogenous welding in airplane construction      ch4 │ Kaiming He, Xiangyu…     │
+│                   │                                                        │ 2016  ·  preprint        │
+│                   │                                                        │ arXiv:1512.03385         │
+│                   │                                                        │ #vision                  │
+│                   │                                                        │                          │
+│                   │                                                        │ Deeper neural networks   │
+│                   │                                                        │ are more difficult to…   │
+│                   │                                                        │                          │
+│                   │                                                        │ in ch3                   │
+╰───────────────────┴─ INBOX  jk · l open · h back · / find · a attach · y bib ──────────────────── 1/24 ╯
 ```
 
 Two things live at the top: **inbox** and **projects**. Open `projects` and the

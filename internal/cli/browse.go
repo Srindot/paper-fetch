@@ -428,16 +428,15 @@ func (b *browser) size() {
 	if err != nil || h < 12 {
 		h = 24
 	}
-	if w > 120 {
-		w = 120
-	}
+	// No cap. A file manager that uses a third of a wide terminal looks like
+	// text someone spilled on the wallpaper rather than an application.
 	b.w, b.h = w, h
 }
 
-// listRows is how many rows the columns get. draw() spends two lines on the
-// header, one blank before the status bar, and one on the bar itself.
+// listRows is the height inside the frame: the terminal less the top border,
+// the bottom border, and a line of breathing room at each end.
 func (b *browser) listRows() int {
-	n := b.h - 5
+	n := b.h - 4
 	if n < 3 {
 		n = 3
 	}

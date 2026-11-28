@@ -64,7 +64,7 @@ func clip(s string, width int) string {
 // layout uses yazi's column ratio: a narrow parent, a wide current, a generous
 // preview.
 func (b *browser) layout() (lw, mw, rw int) {
-	usable := b.w - 6
+	usable := b.w - 11
 	lw = usable * 1 / 8
 	rw = usable * 3 / 8
 	if lw < 14 {
@@ -85,72 +85,95 @@ func (b *browser) draw() {
 	lw, mw, rw := b.layout()
 	rows := b.listRows()
 
-	b.drawHeader()
-
 	left := b.leftColumn(lw, rows)
 	mid := b.midColumn(mw, rows)
 	right := b.rightColumn(rw, rows)
 
+	b.drawTopBorder(lw, mw, rw)
+	v := muted.paint(glyph("│", "|"))
 	for i := 0; i < rows; i++ {
-		line(" " + padTo(at(left, i), lw) + "  " + padTo(at(mid, i), mw) + "  " + at(right, i))
+		line(v + " " + padTo(at(left, i), lw) + " " +
+			v + " " + padTo(at(mid, i), mw) + " " +
+			v + " " + padTo(at(right, i), rw) + " " + v)
 	}
-
-	line("")
-	b.drawStatus()
+	b.drawBottomBorder(lw, mw, rw)
 }
 
-func at(xs []string, i int) string {
-	if i < len(xs) {
-		return xs[i]
-	}
-	return ""
+// The frame. Column dividers run the full height and the title and status sit
+// inside the border, which is what makes this read as an application rather
+// than text floating on a wallpaper.
+func (b *browser) drawTopBorder(lw, mw, rw int) {
+	b.border(lw, mw, rw, glyph("╭", "+"), glyph("╮", "+"), glyph("┬", "+"),
+		b.titleBar(), "")
 }
 
-func padTo(s string, width int) string {
-	if n := visibleLen(s); n < width {
-		return s + strings.Repeat(" ", width-n)
-	}
-	return s
+func (b *browser) drawBottomBorder(lw, mw, rw int) {
+	b.border(lw, mw, rw, glyph("╰", "+"), glyph("╯", "+"), glyph("┴", "+"),
+		b.statusBar(), b.positionLabel())
 }
 
-// ── header ──────────────────────────────────────────────────────────────────
+// border draws one horizontal edge. The inset text starts after the first
+// column divider rather than at the corner, so the dividers always line up
+// with the columns however long the title or the key hints get.
+func (b *browser) border(lw, mw, rw int, leftCap, rightCap, tee, inset, tail string) {
+	h := muted.paint(glyph("─", "-"))
+	t := muted.paint(tee)
 
-// drawHeader is the breadcrumb: where you are, then what is under the cursor,
-// the way a file manager titles its window.
-func (b *browser) drawHeader() {
-	var segs []seg
-	segs = append(segs, plain(" ", muted))
+	var sb strings.Builder
+	sb.WriteString(muted.paint(leftCap))
+	sb.WriteString(strings.Repeat(h, lw+2)) // over the first column
+	sb.WriteString(t)
+
+	col := lw + 4 // cells used so far
+	sb.WriteString(h)
+	col++
+
+	if n := visibleLen(inset); n > 0 && col+n < b.w-4 {
+		sb.WriteString(inset)
+		col += n
+	}
+
+	second := lw + mw + 6
+	tailLen := visibleLen(tail)
+	for ; col < b.w-1-tailLen; col++ {
+		if col == second {
+			sb.WriteString(t)
+		} else {
+			sb.WriteString(h)
+		}
+	}
+	sb.WriteString(tail)
+	sb.WriteString(muted.paint(rightCap))
+	line(sb.String())
+}
+
+func (b *browser) titleBar() string {
+	segs := []seg{plain(" ", muted), heavy("fetchpaper", rose)}
 	switch b.loc {
-	case paneRoot:
-		segs = append(segs, heavy("fetchpaper", rose))
 	case paneInbox:
-		segs = append(segs, plain("inbox", foam))
+		segs = append(segs, plain(" "+glyph("›", ">")+" ", muted), plain("inbox", foam))
 	case paneProjects:
-		segs = append(segs, plain("projects", gold))
+		segs = append(segs, plain(" "+glyph("›", ">")+" ", muted), plain("projects", gold))
 	case paneProject:
-		segs = append(segs,
-			plain("projects", gold),
-			plain(" "+glyph("›", ">")+" ", muted),
-			plain(filepath.Base(b.scope), gold))
+		segs = append(segs, plain(" "+glyph("›", ">")+" ", muted), plain("projects", gold),
+			plain(" "+glyph("›", ">")+" ", muted), plain(filepath.Base(b.scope), gold))
 	}
-
 	if name := b.cursorName(); name != "" {
-		segs = append(segs,
-			plain(" "+glyph("›", ">")+" ", muted),
-			heavy(clip(name, b.w/2), text))
+		segs = append(segs, plain(" "+glyph("›", ">")+" ", muted),
+			plain(clip(name, maxInt(10, b.w/3)), subtle))
 	}
-
 	if b.typing || b.query != "" {
 		q := b.query
 		if b.typing {
 			q += glyph("▏", "_")
 		}
-		segs = append(segs, plain("   "+glyph("", "/"), love), plain("/"+q, love))
+		segs = append(segs, plain("  /", love), plain(q, love))
 	}
-
-	line(renderRow(segs, 0, nil))
-	line("")
+	segs = append(segs, plain(" ", muted))
+	return renderRow(segs, 0, nil)
 }
+
+// ── bars ────────────────────────────────────────────────────────────────────
 
 func (b *browser) cursorName() string {
 	switch b.loc {
@@ -168,6 +191,64 @@ func (b *browser) cursorName() string {
 		}
 	}
 	return ""
+}
+
+// statusBar sits in the bottom border: a mode badge and the keys that apply
+// where you are.
+func (b *browser) statusBar() string {
+	if b.confirm != "" {
+		return base().boldOn(love, " "+gWarn()+" ") + renderRow([]seg{
+			plain(" "+b.confirm, text), plain("   y / n ", muted),
+		}, 0, nil)
+	}
+	if b.status != "" {
+		return renderRow([]seg{
+			plain(" "+gCheck()+" ", foam), plain(b.status, subtle), plain(" ", muted),
+		}, 0, nil)
+	}
+
+	var mode string
+	var badge hue
+	switch b.loc {
+	case paneRoot:
+		mode, badge = " HOME ", rose
+	case paneInbox:
+		mode, badge = " INBOX ", foam
+	case paneProjects:
+		mode, badge = " PROJECTS ", gold
+	case paneProject:
+		mode, badge = " "+strings.ToUpper(clip(filepath.Base(b.scope), 14))+" ", gold
+	}
+
+	var keys []string
+	switch b.loc {
+	case paneRoot:
+		keys = []string{"jk", "l enter", "/ find", "q quit"}
+	case paneProjects:
+		keys = []string{"jk", "l enter", "h back", "/ find", "q quit"}
+	default:
+		keys = []string{"jk", "l open", "h back", "/ find", "a attach",
+			"y bib", "t cite", "b abstract", "d forget", "q quit"}
+	}
+	hint := strings.Join(keys, "  "+glyph("·", "-")+"  ")
+	for len(keys) > 2 && len([]rune(mode))+len([]rune(hint))+24 > b.w {
+		keys = keys[:len(keys)-1]
+		hint = strings.Join(keys, "  "+glyph("·", "-")+"  ")
+	}
+
+	return base().boldOn(badge, mode) + renderRow([]seg{plain(" "+hint+" ", muted)}, 0, nil)
+}
+
+func (b *browser) positionLabel() string {
+	n := b.rowCount()
+	if n == 0 {
+		return muted.paint(" empty ")
+	}
+	return renderRow([]seg{
+		plain(" ", muted),
+		plain(fmt.Sprint(b.cursor+1), text),
+		plain("/"+fmt.Sprint(n)+" ", muted),
+	}, 0, nil)
 }
 
 // ── columns ─────────────────────────────────────────────────────────────────
@@ -566,4 +647,18 @@ func elideLeft(p string, width int) string {
 		}
 	}
 	return glyph("…", "...") + p[len(p)-width+1:]
+}
+
+func at(xs []string, i int) string {
+	if i < len(xs) {
+		return xs[i]
+	}
+	return ""
+}
+
+func padTo(s string, width int) string {
+	if n := visibleLen(s); n < width {
+		return s + strings.Repeat(" ", width-n)
+	}
+	return s
 }
