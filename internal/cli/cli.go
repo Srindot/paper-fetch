@@ -22,7 +22,7 @@ func usage() string {
 		h("  capture") + "\n" +
 		"    " + c("serve") + d("                     listen for captures from the browser") + "\n" +
 		"    " + c("inbox") + d(" [terms]             browse everything you own — also: no arguments") + "\n" +
-		d("                              ⏎ open · a attach · y bibtex · t cite · / search") + "\n" +
+		d("                              hjkl to move · l opens · a attach · y bibtex") + "\n" +
 		"    " + c("add") + d(" <terms>               attach a paper from the inbox to this directory") + "\n" +
 		"    " + c("add") + d(" <url|doi|arxiv|file>  acquire one directly, then attach it") + "\n\n" +
 		h("  read") + "\n" +

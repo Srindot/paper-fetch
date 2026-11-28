@@ -85,55 +85,62 @@ leave it in the inbox and decide later.
             ✓ ~/thesis/ch3  #aerodynamics #welding
 ```
 
-**Browse.** `fetchpaper` with no arguments opens the browser. Three views,
-`tab` to cycle or `1` `2` `3` to jump:
-
-| tab | shows |
-|---|---|
-| **inbox** | one copy of everything you own |
-| **here** | what the directory you launched from cites |
-| **projects** | every directory holding papers — `⏎` opens one |
+**Browse.** `fetchpaper` with no arguments opens the browser: three columns,
+laid out the way a file manager does it — what contains you, what you are in,
+and what is under the cursor.
 
 ```
-  fetchpaper  ›  ch3                                           12 papers
-
-  inbox    here 3    projects 4
-  ───────────────────━━━━━━━━━━──────────────────────────────────────────
-▌ Principles of helicopter aerodynamics. J.G. Leishman…            2000
-    Stewart Houston  #aerodynamics
-  Numerical Analysis of Glauert Inflow Formula for Single…         2023
-    Marjan Dodic et al.  #aerodynamics
-    ▼ 7 below
-  ───────────────────────────────────────────────────────────────────────
-  arXiv:2408.15857 · journalArticle
-  This study presents a detailed analysis of the YOLOv8 object…
-  in ~/thesis/ch3
-
-  ↑↓ move   / search   ⏎ open   a attach   y bibtex   t cite   esc back
+  fetchpaper  ›  inbox                                             24 papers
+  ──────────────────────────────────────────────────────────────────────────
+  ▌ inbox      │ ▌ Deep Residual Learning for…  ch3 │ Deep Residual Learning
+    projects   │   Denoising Diffusion Probabi… ch3 │ for Image Recognition
+               │   Reinforcement learning in r…     │ Kaiming He, Xiangyu…
+               │   Autogenous welding in airpl… ch4 │ 2016  ·  preprint
+               │                                    │ #vision
+               │                                    │
+               │                                    │ Deeper neural networks
+               │                                    │ are more difficult to…
+               │                                    │
+               │                                    │ in ch3
+  ──────────────────────────────────────────────────────────────────────────
+  jk move   l open   h back   / search   a attach   y bibtex   t cite   …
 ```
 
-The heavy rule tracks the active tab. Nothing paints a background, so a
-transparent terminal stays transparent, and the cursor is a left bar and added
-weight rather than a highlight block.
+Two things live at the top: **inbox** and **projects**. Open `projects` and the
+directory you are standing in comes first, marked `•`; open one of them and you
+see its shelf.
+
+```
+  fetchpaper  ›  projects  ›  ch3
+  ──────────────────────────────────────────────────────────────────────────
+  ▌ ch3        │ ▌ Autogenous welding in airpl…     │ Autogenous welding in
+    ch4        │                                    │ airplane construction
+```
+
+In the inbox column each paper carries, in small, the projects it is filed in —
+so you can see what is already cited where without opening anything.
 
 | key | does |
 |---|---|
-| `↑` `↓` or `j` `k` | move · `g` / `G` jump to the ends |
-| `tab` · `1` `2` `3` | change view |
+| `j` `k` or `↑` `↓` | move · `g` / `G` jump to the ends |
+| `l` `→` `⏎` | go in — on a paper, **open the PDF** |
+| `h` `←` `esc` | go back up |
 | `/` | search — `esc` leaves it, `ctrl-u` clears |
-| `⏎` | **open the PDF** — or open a project, on the projects tab |
+| `o` | open the PDF without leaving the row |
 | `a` | attach to the directory you launched from |
 | `y` | copy the BibTeX entry |
 | `t` | copy "Title — Authors" |
 | `b` | copy the abstract |
 | `d` | forget from the inbox, after confirming |
-| `esc` | leave a search, or close an opened project |
 | `q` | quit |
 
+Nothing paints a background, so a transparent terminal stays transparent; the
+cursor is a left bar and added weight rather than a highlight block.
+
 Search is fuzzy over title, authors, journal and tags, **and over the full
-text**, which is loaded in the background so the browser is usable immediately
-and deepens as it goes. Metadata hits outrank body hits, so a title match beats
-a word buried on page nine. Field filters share the same box:
+text**, loaded in the background so the browser is usable immediately and
+deepens as it goes. Metadata hits outrank body hits, so a title match beats a
+word buried on page nine. Field filters share the same box:
 
 ```
 fetchpaper inbox "tag:vision author:ho year:>2020 diffusion"

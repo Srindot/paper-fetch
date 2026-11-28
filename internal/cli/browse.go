@@ -40,15 +40,19 @@ type item struct {
 	deep bool
 }
 
-// The three views. The inbox is everything you own; "here" is what this
-// directory cites; "projects" is every directory that cites anything, which
-// you can open to see its shelf.
-type tabID int
+// Where you are. Navigation is a tree, drawn as three columns the way a file
+// manager does it: what contains you, what you are in, and what is under the
+// cursor.
+//
+//	root ─┬─ inbox ───── papers
+//	      └─ projects ── a project ── papers
+type pane int
 
 const (
-	tabInbox tabID = iota
-	tabHere
-	tabProjects
+	paneRoot pane = iota
+	paneInbox
+	paneProjects
+	paneProject
 )
 
 // project is one directory that holds papers.
@@ -63,10 +67,11 @@ type browser struct {
 	all   []*item
 	shown []int
 
-	tab      tabID
+	loc      pane
+	rootCur  int // 0 inbox, 1 projects
 	cwd      string
 	projects []project
-	scope    string // a project opened from the projects tab
+	scope    string // the project we are inside
 
 	query   string
 	typing  bool
@@ -270,7 +275,13 @@ func (b *browser) buildProjects() {
 		}
 		b.projects = append(b.projects, project{dir, n})
 	}
+	// The directory you launched from comes first: it is the one you are most
+	// likely to want, and hunting for it in a sorted list is work.
 	sort.Slice(b.projects, func(i, j int) bool {
+		ci, cj := b.projects[i].dir == b.cwd, b.projects[j].dir == b.cwd
+		if ci != cj {
+			return ci
+		}
 		if b.projects[i].count != b.projects[j].count {
 			return b.projects[i].count > b.projects[j].count
 		}
@@ -291,13 +302,19 @@ func inScope(it *item, dir string) bool {
 	return false
 }
 
-// listingProjects is true when the rows are directories rather than papers.
-func (b *browser) listingProjects() bool {
-	return b.tab == tabProjects && b.scope == ""
-}
+// listingProjects is true when the middle column holds directories.
+func (b *browser) listingProjects() bool { return b.loc == paneProjects }
+
+// listingRoots is true at the top of the tree.
+func (b *browser) listingRoots() bool { return b.loc == paneRoot }
+
+var rootNames = []string{"inbox", "projects"}
 
 func (b *browser) rowCount() int {
-	if b.listingProjects() {
+	switch b.loc {
+	case paneRoot:
+		return len(rootNames)
+	case paneProjects:
 		return len(b.projects)
 	}
 	return len(b.shown)
@@ -310,15 +327,8 @@ func (b *browser) refilter() {
 
 	b.mu.RLock()
 	for i, it := range b.all {
-		switch b.tab {
-		case tabHere:
-			if !inScope(it, b.cwd) {
-				continue
-			}
-		case tabProjects:
-			if b.scope != "" && !inScope(it, b.scope) {
-				continue
-			}
+		if b.loc == paneProject && !inScope(it, b.scope) {
+			continue
 		}
 		if s, ok := f.match(it); ok {
 			hits = append(hits, scored{i, s})
@@ -347,10 +357,40 @@ func (b *browser) refilter() {
 }
 
 func (b *browser) current() *item {
-	if b.listingProjects() || b.cursor < 0 || b.cursor >= len(b.shown) {
+	if b.loc != paneInbox && b.loc != paneProject {
+		return nil
+	}
+	if b.cursor < 0 || b.cursor >= len(b.shown) {
 		return nil
 	}
 	return b.all[b.shown[b.cursor]]
+}
+
+// papersIn lists the papers filed under a directory, for the preview column.
+func (b *browser) papersIn(dir string) []*item {
+	var out []*item
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	for _, it := range b.all {
+		if inScope(it, dir) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// projectsOf names the projects a paper is filed in, shortened for display.
+func projectsOf(it *item) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, u := range it.e.UsedIn {
+		d := filepath.Base(filepath.Dir(u))
+		if d != "" && d != "." && !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // ── the loop ────────────────────────────────────────────────────────────────
@@ -394,14 +434,12 @@ func (b *browser) size() {
 	b.w, b.h = w, h
 }
 
-// listRows is how many papers fit, leaving room for the header, the detail
-// panel and the key hints.
+// listRows is how many rows the columns get. draw() spends one blank line, two
+// on the header, and two on the footer, so the rest is ours.
 func (b *browser) listRows() int {
-	n := (b.h - detailHeight - 5) / 2
+	n := b.h - 6
 	if n < 3 {
 		n = 3
 	}
 	return n
 }
-
-const detailHeight = 9
