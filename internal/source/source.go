@@ -42,11 +42,10 @@ func (k Kind) String() string {
 type Source struct {
 	Kind    Kind
 	Raw     string
-	Path    string   // LocalPDF
-	ArxivID string   // Arxiv
-	DOI     string   // DOI
-	URL     string   // any web input, including the canonical arXiv/DOI URL
-	Site    *SiteRef // an identifier a known site published in its own URL
+	Path    string // LocalPDF
+	ArxivID string // Arxiv
+	DOI     string // DOI
+	URL     string // any web input, including the canonical arXiv/DOI URL
 }
 
 var (
@@ -105,10 +104,6 @@ func Classify(in string) (Source, error) {
 			return Source{Kind: DOI, Raw: in, DOI: d, URL: canonical}, nil
 		}
 
-		// Failing that, an identifier a known site publishes in its own URLs.
-		if ref := SiteRefFrom(host, u.Path); ref != nil {
-			return Source{Kind: WebURL, Raw: in, URL: in, Site: ref}, nil
-		}
 		return Source{Kind: WebURL, Raw: in, URL: in}, nil
 	}
 

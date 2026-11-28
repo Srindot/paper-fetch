@@ -67,18 +67,6 @@ func Resolve(src source.Source, opt Options) (*Result, error) {
 		}
 	}
 
-	// An identifier the site published in its own URL. This runs before the
-	// document is read, because a scanned report OCRs into nonsense while its
-	// catalogue number resolves perfectly.
-	if src.Site != nil {
-		opt.logf("resolving %s %s", src.Site.Site, src.Site.ID)
-		if p, err := resolveSite(*src.Site); err == nil {
-			return finish(&Result{p, src.Site.Site, paper.High}, opt), nil
-		} else {
-			opt.logf("  %s lookup failed: %v", src.Site.Site, err)
-		}
-	}
-
 	if opt.PDFPath != "" {
 		doi, arxivID := IdentifiersFromPDF(opt.PDFPath)
 		if arxivID != "" && arxivID != src.ArxivID {
@@ -139,15 +127,6 @@ func finish(r *Result, opt Options) *Result {
 		p.ID = "arxiv:" + p.ArxivID
 	}
 	return r
-}
-
-// resolveSite dispatches to the authority for a site identifier.
-func resolveSite(ref source.SiteRef) (*paper.Paper, error) {
-	switch ref.Site {
-	case "ntrs":
-		return NTRS(ref.ID)
-	}
-	return nil, fmt.Errorf("no resolver for %s", ref.Site)
 }
 
 func firstPageText(path string) (string, error) {

@@ -1,11 +1,9 @@
 # Paper Fetch — Architecture
 
-> **Status.** Sections 1 and 2 remain current, with the two amendments marked
-> in place. Sections 3, 5, 6.3, 7 and 8 are superseded by
-> [CONNECTOR.md](CONNECTOR.md) and [STORAGE.md](STORAGE.md), and will be
-> rewritten once that design is built. They are kept, not deleted, because they
-> record why the earlier decisions were made and what would justify reversing
-> them — which is how the current design was arrived at.
+> **Status.** Sections 1, 2, 9–12 are current, with two amendments marked in
+> place. Sections 3, 5, 6.3 and 7 are summaries pointing at
+> [CONNECTOR.md](CONNECTOR.md) and [STORAGE.md](STORAGE.md), which hold the
+> detail. Section 8 records a decision that was reversed, and why.
 
 Status: design document. Describes *what* the system is and *why*, not how it is
 implemented. No implementation language is assumed.
@@ -95,74 +93,15 @@ Never force a filing decision at capture time.
 
 ---
 
-## 3. The three places a paper can live
+## 3. Two places
 
-```
-   ┌──────────┐        ┌──────────┐        ┌──────────────┐
-   │  INBOX   │ ─move─▶│ LIBRARY  │ ─copy─▶│ PROJECT DIR  │
-   └──────────┘        └──────────┘        └──────────────┘
-   staging             canonical store     working context
-   transient           permanent           where you write
-```
+Superseded. See [STORAGE.md](STORAGE.md).
 
-### 3.1 Inbox — staging
-
-A flat directory that receives captures from the browser extension. Transient by
-design: things arrive here and leave.
-
-It is flat, not organised by topic. Organisation lives in metadata, not in
-directory names, so that a paper can carry several tags without the filesystem
-having to choose one.
-
-The inbox exists because of a hard browser constraint (see §5.3), not because it
-is architecturally desirable. If that constraint is ever lifted, the inbox can
-disappear without affecting anything downstream.
-
-### 3.2 Library — the canonical store
-
-Every paper ever captured, kept permanently, one entry per work.
-
-Holds **only immutable content**:
-
-- the original PDF, unannotated
-- structured metadata
-- extracted fulltext
-- generated citation entry
-
-It explicitly does **not** hold notes or annotations. This is the rule that makes
-duplication safe: nothing mutable exists in two places, so nothing can diverge.
-
-The library exists to make cross-project reuse instant. Starting a new chapter
-that cites a paper you already have means a local copy, not a re-download.
-
-Library directories are named for humans (`Author_Year_Title`), not by hash.
-A hashed blob store would fail the durability test — navigable only by the tool
-that created it.
-
-### 3.3 Project directory — the working context
-
-Where you are actually writing. Contains a **copy** of the PDF plus everything
-mutable:
-
-- your notes
-- your annotations
-- project-specific metadata, including a back-reference to the library entry
-
-Real files, not links, so the project remains self-contained and portable.
-
-### 3.4 What lives where
-
-| Artifact | Inbox | Library | Project |
-|---|---|---|---|
-| PDF | transient | ✅ pristine | ✅ copy, annotatable |
-| Structured metadata | sidecar | ✅ canonical | ✅ copy + back-ref |
-| Extracted fulltext | — | ✅ | ✅ |
-| Citation entry | — | ✅ | ✅ |
-| **Notes** | — | ❌ never | ✅ **only here** |
-| Tags | sidecar | ✅ | ✅ |
-
-The single most important row is **notes**. Keeping mutable content in exactly
-one place is what makes the copy-based model safe.
+There were three places — inbox, library, project — and now there are two. The
+staging inbox is gone: a paper you have not filed is simply a paper with no
+project, which the collection already represents. The remaining places are the
+**inbox**, holding one copy of everything you own, and a **project**, holding
+hardlinks to it plus your notes.
 
 ---
 
@@ -243,56 +182,17 @@ walking the filesystem. Nothing may exist only in the index.
 
 ---
 
-## 5. The browser extension
+## 5. The extractor
 
-### 5.1 Why it exists
+Superseded. See [CONNECTOR.md](CONNECTOR.md).
 
-Not primarily for convenience. The browser can do three things no command-line
-tool can:
+We no longer ship a browser extension. The Zotero Connector is installed
+unmodified and talks to us over its own local protocol, which brings ~760
+community-maintained site translators and, decisively, downloads the PDF inside
+the browser with the user's own session and institutional access.
 
-1. **It is authenticated.** Institutional access, publisher sessions, and
-   cookie-gated downloads all work because the request comes from a real logged-in
-   browser. Sites that block automated downloads do not block it.
-2. **It sees the page.** Publisher pages carry structured citation metadata in
-   their markup that does not exist anywhere in the PDF. This is a *better*
-   metadata source than the PDF will ever be.
-3. **It sees the HTML full text.** Where a paper has an HTML view, the browser is
-   already rendering it.
-
-Point 2 is the important one. The extension is best understood as a **metadata
-sensor** that happens to also download files.
-
-### 5.2 What it does, per capture
-
-One click produces:
-
-- **The PDF** — the guaranteed artifact, works on any site
-- **A metadata sidecar** — citation markup harvested from the page, the source
-  URL, the capture timestamp, and any tags chosen
-- **The page HTML**, when the page is a full-text view — opportunistic
-
-Tags are chosen at capture. This is the only question asked, because topic is
-knowable instantly while destination project often is not (**P7**). Tags are
-offered as a picklist of previously used tags, so the vocabulary stays consistent
-and selection stays fast.
-
-### 5.3 Constraint that shapes everything
-
-A browser extension can only write inside the browser's own download directory.
-It cannot write to an arbitrary path.
-
-This is why the inbox exists, and why the extension cannot file directly into a
-project directory without a companion process listening locally. That companion
-process was considered and rejected — see §8.
-
-### 5.4 Fragility budget
-
-The extension is the component most likely to break over time: extension APIs
-change, review policies shift, sites redesign.
-
-Therefore the command-line tool must remain **fully usable without it**. Passing
-a URL or a local file directly must always work. The extension is a convenience
-that can die without taking the workflow with it (**P6**).
+This is P4 and P6 taken seriously rather than admired: acquisition is the layer
+that rots, so it belongs to someone else.
 
 ---
 
@@ -354,184 +254,62 @@ resolved with low confidence so they can be corrected by hand.
 
 ### 6.3 Guarding against inbox rot
 
-Every inbox system dies the same way: capture is cheap, filing is expensive, the
-backlog grows, and eventually the inbox is abandoned.
-
-This design is unusually vulnerable to it, because an unfiled paper has *none* of
-the system's value — it is not with a project, so it is just a file in a folder.
-Where other tools degrade to "messy", this one degrades to "pointless".
-
-Countermeasures, all load-bearing:
-
-- **Context captured at save time.** Tags, source URL, abstract and date mean an
-  old capture is as easy to file as a fresh one. This breaks the feedback loop
-  where age makes filing harder, which makes the backlog grow, which makes filing
-  harder still.
-- **Unfiled papers remain searchable.** The backlog is an annoyance rather than a
-  void.
-- **The backlog is visible.** Pending counts surface in ordinary output.
-- **Filing is one keystroke.** The searchable picker is a countermeasure, not
-  polish.
-- **Pruning is easy and guilt-free.** Bulk-review old captures and discard.
+Superseded — the concept dissolved. An inbox that is the permanent collection
+rather than a staging area cannot rot; there is nothing to drain.
 
 ---
 
 ## 7. Acquisition and extraction
 
-Three categories of component, deliberately separated because they have very
-different lifespans.
+Partly superseded. See [CONNECTOR.md](CONNECTOR.md).
 
-### 7.1 Resolvers — identifier to metadata
+§7.1's resolver chain survives only for the terminal path — `fetchpaper add`
+given a URL, a DOI or a file, for when there is no browser in the loop. Its
+per-site resolvers are gone; the translators replace them.
 
-An identifier is worth looking for *before* the document is opened, and in more
-places than the two obvious ones. A publisher usually puts the DOI in the URL
-it serves the paper from. A site that mints its own numbers — NASA's technical
-report server is the example that matters for aerospace and rotorcraft work —
-puts that number in the URL too, and answers an API keyed on it.
+§7.2's extractors are unchanged: `pdftotext` to `fulltext.md`.
 
-Both cases were originally missed, and the cost was not a worse record but a
-qualitatively different one: a scanned 1929 report with no DOI fell all the way
-through to reading its own OCR text and filed itself as "TECT I AL
-Mi.'iORAITDUMS", OCR of a page header. One request to the catalogue returns
-"Autogenous welding in airplane construction". The lesson is that the cliff
-between "resolved from an authority" and "guessed from the page" is very steep,
-so the chain should exhaust every identifier it can see before stepping off it.
+§7.3's translators are no longer ours to write.
 
-
-
-Stable public APIs keyed on an identifier. Roughly seven exist and they change
-rarely. This is the durable core of metadata handling.
-
-| Identifier | Authority | Covers |
-|---|---|---|
-| DOI | Crossref | most published papers |
-| DOI | DataCite | datasets, theses, repositories |
-| arXiv ID | arXiv API | physics, CS, maths preprints |
-| PMID / PMCID | PubMed | biomedical |
-| any DOI | OpenAlex, Semantic Scholar | abstracts, references, alternate IDs |
-| any DOI | Unpaywall | locating an open-access copy |
-| ISBN | book catalogues | books and chapters |
-
-**The DOI is the universal identifier**, not the arXiv ID. Publisher sites are
-weak at full text but perfectly good at metadata, because they all resolve
-through the same registries.
-
-**Finding the identifier is the real work.** Where no identifier is supplied, it
-is recovered from the page markup, from an identifier printed in the document, or
-from embedded document properties. Failing all of those, a fuzzy bibliographic
-search against a citation database can recover a match from the first page's
-text. Once an identifier is known, authoritative metadata and a correct citation
-entry follow directly — the citation entry is *retrieved*, never assembled by
-hand.
-
-**arXiv is a special case: a superset.** It is the only source offering
-structured metadata, a citation entry, original typesetting source, semantic
-HTML *and* a PDF. It is never scraped. It is also load-bearing beyond its own
-domain: paywalled papers frequently have an arXiv copy of the same work, so
-resolving a closed DOI to an open preprint returns the best possible source for
-a paper that did not come from arXiv at all.
-
-### 7.2 Extractors — bytes to readable text
-
-A cascade, best source first, always with a guaranteed floor.
-
-| Tier | Source | Quality | Availability | Cost |
-|---|---|---|---|---|
-| 1 | Original typesetting source | best | arXiv, mostly | one request |
-| 2 | Semantic HTML | very good | arXiv, many publishers | one request |
-| 3 | **Direct PDF text extraction** | adequate | **always** | instant, free |
-| 4 | Vision-model reading of pages | good; best for maths and figures | always | slow, expensive, non-deterministic |
-
-Tiers are **opportunistic upgrades over a solid floor**, not a ladder that must
-be climbed. Tier 3 is the default fallback and will be the most-travelled path,
-so its quality matters more than any other extractor.
-
-Tier 4 sits *below* tier 3 in the default order despite producing better text,
-because it is slow, costly and can fabricate content. It is an explicit,
-on-demand upgrade for documents where the floor produced poor results.
-
-**Text quality requirements for tier 3** — these determine whether the corpus is
-actually searchable:
-
-- Paragraphs reflowed, not frozen at the PDF's line wrapping. A phrase split
-  across a line break is unfindable by search.
-- Hyphenation at line ends rejoined, for the same reason.
-- Multi-column reading order handled correctly.
-- Running headers, footers and page numbers stripped.
-
-**Mathematics.** Equations in a PDF are positioned glyphs, not expressions, and
-direct extraction loses them entirely. Semantic HTML carries them as structured
-markup, usually with the original source expression embedded — capturing that
-expression yields compact, faithful mathematics. Typesetting source is better
-still.
-
-**Figures.** Extracted as image files alongside the text, with captions retained
-in the text. Understanding a plot requires looking at it; the goal is to make the
-image available and correctly associated, not to describe it.
-
-**The PDF is always kept**, whatever tier succeeded. It is the citable,
-page-numbered, durable artifact. Everything else is derived and regenerable.
-
-### 7.3 Translators — page markup to metadata
-
-The only component whose cost scales with the number of websites, and the only
-one that rots. Kept deliberately minimal.
-
-**Universal, effectively free:**
-
-- Standard citation markup, emitted in the same shape by nearly every academic
-  publisher. One parser covers the entire field.
-- Structured linked-data annotations, where present.
-- Generic readability extraction for article text — site-agnostic, imperfect,
-  and acceptable because the PDF path has already succeeded.
-
-**Bounded, and only if proven necessary:**
-
-Site-specific rules are a last resort, subject to four constraints:
-
-1. **Target platforms, not publishers.** Most journals rent a handful of shared
-   publishing platforms, so one rule covers many journals.
-2. **Write them only after logged evidence** that the universal parsers failed
-   repeatedly on that platform. Never speculatively.
-3. **Express them as data, not code** — matching rules in a configuration file
-   shipped alongside the tool. Adding one must not require a rebuild, must not
-   grow the codebase, and must be contributable by someone who cannot program.
-4. **Failure degrades to the PDF path**, never to an error.
-
-Constraint 3 is what makes a cap on their number safe: if each additional rule
-costs a few lines of configuration rather than a maintenance commitment, the cap
-stops being load-bearing.
-
-### 7.4 Two pipelines, kept separate
-
-**Metadata** and **fulltext** are different problems with different sources and
-different failure modes. Conflating them — scraping one document for both — is
-the root cause of most extraction bugs. They share nothing but the paper.
+The lesson §7.1 recorded is worth keeping, because it is why the rest changed:
+there is a steep cliff between metadata *resolved from an authority* and
+metadata *guessed from the page*. A scanned NACA report OCRs its own page
+header into a title. No amount of heuristic work crosses that cliff; an
+identifier does.
 
 ---
 
-## 8. Rejected: a local companion service
+## 8. Reversed: a local companion service
 
-Considered: a small local service the extension talks to, letting it write
-directly to any project directory and removing the inbox entirely.
+**Originally rejected.** The objections were that it requires a listening
+socket, an authentication scheme to stop arbitrary web pages writing files to
+disk, a second process with its own lifecycle and failure modes, and network
+code in the extension — a large amount of the least enjoyable kind of
+complexity for a personal tool.
 
-**Rejected** for this design, because it requires a listening socket, an
-authentication scheme to stop arbitrary web pages writing files to disk, a second
-process with its own lifecycle and failure modes, and network code in the
-extension — a large amount of the least enjoyable kind of complexity for a
-personal tool.
+That section also named the condition for changing its mind:
 
-Session mode (§6.2) achieves most of the same outcome using the filesystem as the
-communication channel: no socket, no authentication, no second protocol, and the
-extension stays unchanged.
+> **Revisit if** real use shows the lack of in-browser feedback is the dominant
+> friction.
 
-The trade is explicitness. A companion service could show the destination in the
-browser, where the user is actually looking; session mode's armed state is
-invisible there. That is a real cost, mitigated rather than eliminated.
+**The condition occurred.** Real use stopped altogether. The reported friction
+was "finding the paper and then attaching it to a project feels like double
+work" — which is precisely the missing in-browser destination choice.
 
-**Revisit if** real use shows the lack of in-browser feedback is the dominant
-friction. The filing logic is shared either way, so this remains an additive
-change rather than a rewrite.
+The four objections, answered rather than ignored:
+
+| objection | answer |
+|---|---|
+| a listening socket | systemd socket activation: the port is held, no process resident |
+| an authentication scheme | written down and enforced — see CONNECTOR.md, "The listener is a write endpoint" |
+| a second process and its lifecycle | systemd's, not ours; `status` reports whether it is reachable |
+| network code in the extension | **void** — we write no extension. Zotero's already contains it |
+
+The fourth is the one that actually changed. The original analysis assumed we
+would write the browser half. Using the Zotero Connector removes that premise
+entirely, and with it most of the cost.
+
+Session mode (§6.2), the mitigation this section preferred, was never built.
 
 ---
 

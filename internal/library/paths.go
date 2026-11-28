@@ -8,24 +8,28 @@ import (
 	"path/filepath"
 )
 
-// Root is the canonical store. Every paper ever added lives here exactly once.
+// Root is the inbox: the single copy of everything you own. Projects hold
+// hardlinks into it rather than copies of their own, so a paper exists once on
+// disk however many chapters cite it.
+//
+// "Inbox" here means the complete, permanent collection, not a pile to empty.
+// A paper attached to no project is not pending; it is simply unattached.
 func Root() string {
 	if v := os.Getenv("FETCHPAPER_LIBRARY"); v != "" {
 		return v
 	}
-	return filepath.Join(dataHome(), "fetchpaper", "library")
-}
+	root := filepath.Join(dataHome(), "fetchpaper", "inbox")
 
-// Inbox is where the browser extension drops captures.
-//
-// Its location is dictated by a browser constraint, not by preference: an
-// extension may only write inside the download directory. If that ever changes,
-// the inbox can disappear without affecting anything downstream.
-func Inbox() string {
-	if v := os.Getenv("FETCHPAPER_INBOX"); v != "" {
-		return v
+	// Papers added before the inbox took over from the library live one
+	// directory across. Read them where they are rather than appearing to
+	// have lost them.
+	if _, err := os.Stat(root); err != nil {
+		legacy := filepath.Join(dataHome(), "fetchpaper", "library")
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy
+		}
 	}
-	return filepath.Join(home(), "Downloads", "paper-inbox")
+	return root
 }
 
 // IndexPath is the cache that makes search fast. Deleting it loses nothing.
@@ -40,11 +44,6 @@ func IndexPath() string {
 	return filepath.Join(Root(), ".index.json")
 }
 
-// StatePath holds transient state such as the directory a session is armed to.
-func StatePath() string {
-	return filepath.Join(stateHome(), "fetchpaper")
-}
-
 func home() string {
 	if h, err := os.UserHomeDir(); err == nil {
 		return h
@@ -57,11 +56,4 @@ func dataHome() string {
 		return v
 	}
 	return filepath.Join(home(), ".local", "share")
-}
-
-func stateHome() string {
-	if v := os.Getenv("XDG_STATE_HOME"); v != "" {
-		return v
-	}
-	return filepath.Join(home(), ".local", "state")
 }

@@ -7,36 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 
+	"net"
+	"time"
+
+	"github.com/srindot/paper-fetch/internal/connector"
 	"github.com/srindot/paper-fetch/internal/index"
 	"github.com/srindot/paper-fetch/internal/library"
 	"github.com/srindot/paper-fetch/internal/paper"
 )
 
-func cmdInbox(args []string) error {
-	captures, err := library.ScanInbox()
-	if err != nil {
-		return err
-	}
-	if len(captures) == 0 {
-		fmt.Printf("%s  %s\n", secondary("Inbox is empty."), dim(shortenPath(library.Inbox())))
-		return nil
-	}
-
-	fmt.Printf("%s  %s\n\n", accent(fmt.Sprintf("%d pending", len(captures))), dim(shortenPath(library.Inbox())))
-	for i, c := range captures {
-		fmt.Printf("%s %s\n", dim(fmt.Sprintf("%3d", i+1)), bold(truncate(c.Title(), 68)))
-		if sub := c.Subtitle(); sub != "" {
-			fmt.Printf("    %s\n", renderSubtitle(sub))
-		}
-		if c.Sidecar == nil {
-			fmt.Printf("    %s\n", dim("no capture metadata — will be read from the document"))
-		}
-	}
-	fmt.Printf("\n%s\n", dim("File into the current directory with: fetchpaper add"))
-	return nil
-}
-
-// renderSubtitle tints the tag portion so it reads apart from the authors.
 func renderSubtitle(s string) string {
 	if i := strings.Index(s, "#"); i >= 0 {
 		return secondary(s[:i]) + tagged(s[i:])
@@ -162,16 +141,15 @@ func identifierOf(e index.Entry) string {
 func cmdStatus(args []string) error {
 	cwd, _ := os.Getwd()
 
-	captures, _ := library.ScanInbox()
 	ix, err := index.Load()
 	if err != nil {
 		return err
 	}
 
 	fmt.Printf("%s %s\n\n", accent("fetchpaper"), dim(Version))
-	fmt.Printf("  %s %s %s\n", dim("library"), path(shortenPath(library.Root())),
-		secondary(fmt.Sprintf("(%d papers)", len(ix.Entries))))
-	fmt.Printf("  %s %s %s\n", dim("inbox  "), path(shortenPath(library.Inbox())), pendingLabel(len(captures)))
+	fmt.Printf("  %s %s %s\n", dim("inbox"), path(shortenPath(library.Root())),
+		secondary("("+plural(len(ix.Entries), "paper")+")"))
+	fmt.Printf("  %s %s\n", dim("serve"), connectorStatus())
 
 	fmt.Printf("\n%s %s\n", bold("Here"), dim(shortenPath(cwd)))
 	local := localPapers(cwd)
@@ -190,17 +168,7 @@ func cmdStatus(args []string) error {
 		fmt.Printf("\n%s %s\n", warn(gWarn()),
 			secondary(fmt.Sprintf("%d paper(s) have uncertain metadata — run 'fetchpaper doctor'", n)))
 	}
-	if len(captures) > 0 {
-		fmt.Printf("\n%s\n", dim("File pending captures with: fetchpaper add"))
-	}
 	return nil
-}
-
-func pendingLabel(n int) string {
-	if n == 0 {
-		return dim("(empty)")
-	}
-	return warn(fmt.Sprintf("(%d pending)", n))
 }
 
 // localPapers lists paper directories directly inside dir.
@@ -242,4 +210,16 @@ func shortenPath(p string) string {
 		return "~" + strings.TrimPrefix(p, h)
 	}
 	return p
+}
+
+// connectorStatus reports whether the browser can reach us right now. A
+// capture tool that is not listening is the quiet failure this design exists
+// to remove, so status says so plainly.
+func connectorStatus() string {
+	c, err := net.DialTimeout("tcp", connector.Addr, 300*time.Millisecond)
+	if err != nil {
+		return secondary("not listening") + "  " + dim("start it with: fetchpaper serve")
+	}
+	c.Close()
+	return ok("listening") + "  " + dim(connector.Addr)
 }

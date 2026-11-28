@@ -3,7 +3,6 @@ package cli
 import (
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -12,11 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/srindot/paper-fetch/internal/bib"
 	"github.com/srindot/paper-fetch/internal/connector"
-	"github.com/srindot/paper-fetch/internal/contents"
-	"github.com/srindot/paper-fetch/internal/extract"
-	"github.com/srindot/paper-fetch/internal/fetch"
 	"github.com/srindot/paper-fetch/internal/index"
 	"github.com/srindot/paper-fetch/internal/library"
 	"github.com/srindot/paper-fetch/internal/paper"
@@ -25,7 +20,7 @@ import (
 // cmdServe runs the connector: the half of the tool that the browser talks to.
 func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	quiet := fs.Bool("q", false, "only report captures, not the banner")
+	banners := fs.Bool("banner", true, "print the header on start")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -44,7 +39,7 @@ func cmdServe(args []string) error {
 		Emit:    render,
 	}
 
-	if !*quiet {
+	if *banners && !quiet {
 		banner(ln.Addr().String())
 	}
 
@@ -107,10 +102,7 @@ func inboxCount() string {
 	if err != nil || len(ix.Entries) == 0 {
 		return "empty"
 	}
-	if len(ix.Entries) == 1 {
-		return "1 paper"
-	}
-	return fmt.Sprintf("%d papers", len(ix.Entries))
+	return plural(len(ix.Entries), "paper")
 }
 
 // render paints one event. The shape is deliberately a short stanza per
@@ -244,146 +236,29 @@ func knownTags() []string {
 // ── storing ─────────────────────────────────────────────────────────────────
 
 // fileCapture writes a completed capture into the inbox, and links it into a
-// project when one was chosen. It is only ever called with a document present.
+// project when one was chosen in the browser. It is only ever called with a
+// document present.
 func fileCapture(c connector.Capture) error {
 	defer os.Remove(c.PDF)
 
-	if c.Paper.Title == "" {
-		return fmt.Errorf("the translator returned no title")
-	}
-
-	dir := filepath.Join(library.Root(), c.Paper.DirName())
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, existed, err := storeInInbox(c.Paper, c.PDF, "connector", c.Paper.URL)
+	if err != nil {
 		return err
 	}
-
-	pdf := filepath.Join(dir, paper.PDFFile)
-	if err := movePDF(c.PDF, pdf); err != nil {
-		return err
-	}
-
-	// A paper with neither a DOI nor an arXiv id still needs a stable identity,
-	// and the document itself is the only thing that can supply one.
-	hash, _ := fetch.Hash(pdf)
-	if c.Paper.ID == "" && hash != "" {
-		c.Paper.ID = "sha256:" + hash[:16]
-	}
-
-	if text, err := extract.Fulltext(pdf); err == nil && text != "" {
-		_ = os.WriteFile(filepath.Join(dir, paper.FulltextFile), []byte(extract.Clean(text)), 0o644)
-	}
-
-	if err := paper.SaveInfo(dir, c.Paper); err != nil {
-		return err
-	}
-
-	entry, from := bib.For(c.Paper)
-	_ = os.WriteFile(filepath.Join(dir, paper.BibFile), []byte(entry), 0o644)
-
-	pr := &paper.Provenance{
-		SchemaVersion: 1,
-		MetadataFrom:  "connector",
-		Confidence:    paper.High,
-		FulltextFrom:  "pdftotext",
-		SourceURL:     c.Paper.URL,
-		ContentHash:   hash,
-		AddedAt:       time.Now().UTC(),
-	}
-	if from != "" {
-		pr.MetadataFrom = "connector, bibtex from " + from
-	}
-	if err := paper.SaveProvenance(dir, pr); err != nil {
-		return err
+	if existed {
+		// Deliberately dumb about duplicates: keep what is on disk and carry
+		// on. See docs/STORAGE.md.
+		if known, err := paper.LoadInfo(dir); err == nil {
+			c.Paper = known
+		}
 	}
 
 	if c.Target != "" {
-		if err := linkIntoProject(dir, c.Target, c.Paper, c.Note, pr); err != nil {
+		if _, err := linkIntoProject(dir, c.Target, c.Paper, c.Note); err != nil {
 			return err
 		}
 	}
 
-	ix, err := index.Load()
-	if err == nil {
-		if _, err := ix.Rebuild(); err == nil {
-			_ = ix.Save()
-		}
-	}
+	refreshIndex()
 	return nil
-}
-
-// linkIntoProject hardlinks the document into a project directory. One copy on
-// disk, but a real directory entry — so git, cp and backups all carry the
-// content. See docs/STORAGE.md.
-func linkIntoProject(src, project string, p *paper.Paper, note string, inboxProv *paper.Provenance) error {
-	dst := filepath.Join(project, p.DirName())
-	if err := os.MkdirAll(dst, 0o755); err != nil {
-		return err
-	}
-
-	for _, name := range []string{paper.PDFFile, paper.FulltextFile} {
-		from := filepath.Join(src, name)
-		if _, err := os.Stat(from); err != nil {
-			continue
-		}
-		if err := hardlink(from, filepath.Join(dst, name)); err != nil {
-			return err
-		}
-	}
-
-	if err := paper.SaveInfo(dst, p); err != nil {
-		return err
-	}
-	_ = paper.SaveProvenance(dst, &paper.Provenance{
-		SchemaVersion: inboxProv.SchemaVersion,
-		MetadataFrom:  inboxProv.MetadataFrom,
-		Confidence:    inboxProv.Confidence,
-		FulltextFrom:  inboxProv.FulltextFrom,
-		SourceURL:     inboxProv.SourceURL,
-		AddedAt:       time.Now().UTC(),
-	})
-
-	// The note typed in the browser is the reason you saved the paper, written
-	// at the one moment you still remember it.
-	notes := filepath.Join(dst, paper.NotesFile)
-	if _, err := os.Stat(notes); err != nil && note != "" {
-		_ = os.WriteFile(notes, []byte("# "+p.Title+"\n\n"+note+"\n"), 0o644)
-	}
-
-	_, _ = contents.Update(project)
-	return nil
-}
-
-// hardlink links, falling back to a copy across filesystems.
-func hardlink(from, to string) error {
-	_ = os.Remove(to)
-	if err := os.Link(from, to); err == nil {
-		return nil
-	}
-	return copyFile(from, to)
-}
-
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(to)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
-}
-
-// movePDF renames where it can and copies across filesystems, because the
-// staging directory lives in /tmp and may be a different mount.
-func movePDF(from, to string) error {
-	if err := os.Rename(from, to); err == nil {
-		return nil
-	}
-	return copyFile(from, to)
 }

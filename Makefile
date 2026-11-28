@@ -3,19 +3,13 @@ BINARY := fetchpaper
 PREFIX ?= $(HOME)/.local
 DESTDIR ?=
 
-.PHONY: build test test-extension install install-system uninstall clean cross
+.PHONY: build test install install-system uninstall clean cross
 
 build:
 	go build -o $(BINARY) ./cmd/fetchpaper
 
 test:
 	go test ./...
-
-# The extension's pure logic, checked without a browser. Needs gjs
-# (gjs-console); anything touching chrome.* or the DOM is not covered.
-test-extension:
-	@command -v gjs >/dev/null && gjs extension/check.js || \
-		echo "gjs not installed; skipping extension checks"
 
 install: build
 	install -D -m755 $(BINARY) $(DESTDIR)$(PREFIX)/bin/$(BINARY)

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 // errSilent means the command already explained itself to the user.
@@ -117,18 +119,6 @@ func relativeTo(base, path string) string {
 	return path
 }
 
-func isInInbox(path string) bool {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return false
-	}
-	inbox, err := filepath.Abs(inboxDir())
-	if err != nil {
-		return false
-	}
-	return strings.HasPrefix(abs, inbox+string(filepath.Separator))
-}
-
 func atoiSafe(s string) int {
 	n := 0
 	for _, r := range s {
@@ -152,4 +142,19 @@ func truncate(s string, n int) string {
 		return string(r[:n])
 	}
 	return string(r[:n-1]) + "…"
+}
+
+// interactive reports whether we can prompt: both ends must be a terminal, or
+// a script would hang waiting for an answer nobody can give.
+func interactive() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+}
+
+// plural renders a count with its noun, because "(1 papers)" reads as a bug
+// even when it is not.
+func plural(n int, noun string) string {
+	if n == 1 {
+		return fmt.Sprintf("1 %s", noun)
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }

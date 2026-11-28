@@ -21,29 +21,27 @@ func usage() string {
 		d("usage: fetchpaper <command> [arguments]") + "\n\n" +
 		h("  capture") + "\n" +
 		"    " + c("serve") + d("                     listen for captures from the browser") + "\n" +
-		"    " + c("add") + d(" [url|doi|arxiv|file]  file a paper into the current directory") + "\n" +
-		d("                              with no argument, pick from inbox and library") + "\n" +
-		"    " + c("inbox") + d("                     captures waiting to be filed") + "\n\n" +
+		"    " + c("add") + d(" <terms>               attach a paper from the inbox to this directory") + "\n" +
+		"    " + c("add") + d(" <url|doi|arxiv|file>  acquire one directly, then attach it") + "\n\n" +
 		h("  read") + "\n" +
 		"    " + c("show") + d(" [terms]              everything known about one paper") + "\n" +
 		"    " + c("open") + d(" [terms]              open the PDF") + "\n" +
 		"    " + c("notes") + d(" [terms]             edit your notes in $EDITOR") + "\n\n" +
 		h("  organise") + "\n" +
 		"    " + c("list") + d(" [terms] [-tag T] [-l] list papers") + "\n" +
-		"    " + c("search") + d(" <terms>            search the whole library") + "\n" +
+		"    " + c("search") + d(" <terms>            search everything you own") + "\n" +
 		"    " + c("tags") + d("                      every tag, by frequency") + "\n" +
 		"    " + c("tag") + d(" <tag>... [-- dir]     add or remove tags (-tag removes)") + "\n" +
-		"    " + c("status") + d("                    what is here, what is pending") + "\n\n" +
+		"    " + c("status") + d("                    what is here, and whether serve is up") + "\n\n" +
 		h("  maintain") + "\n" +
-		"    " + c("fix") + d(" [terms]               re-identify a paper filed badly") + "\n" +
 		"    " + c("contents") + d(" [dir]            refresh contents.md in a directory") + "\n" +
 		"    " + c("export") + d(" [terms]            print BibTeX for matching papers") + "\n" +
 		"    " + c("reindex") + d("                   rebuild the index from the filesystem") + "\n" +
 		"    " + c("doctor") + d("                    report papers needing attention") + "\n\n" +
-		d("Papers are filed into the directory you run the command in. The library keeps") + "\n" +
-		d("one canonical copy; projects get their own copy plus notes.") + "\n\n" +
-		d("  FETCHPAPER_LIBRARY   where the canonical copies live") + "\n" +
-		d("  FETCHPAPER_INBOX     where captures arrive") + "\n" +
+		d("Two places. The inbox holds one copy of everything you own; a project holds") + "\n" +
+		d("hardlinks to it, plus your notes. Metadata and PDFs come from the browser") + "\n" +
+		d("extension, so capture works wherever you are already signed in.") + "\n\n" +
+		d("  FETCHPAPER_LIBRARY   where the inbox lives") + "\n" +
 		d("  FETCHPAPER_COLOR     never | always") + "\n"
 }
 
@@ -71,8 +69,6 @@ func Main(args []string) int {
 		err = requirePdftotext(func() error { return cmdServe(rest) })
 	case "add", "a":
 		err = requirePdftotext(func() error { return cmdAdd(rest) })
-	case "inbox", "i":
-		err = cmdInbox(rest)
 	case "list", "ls":
 		err = cmdList(rest)
 	case "search", "s":
@@ -91,8 +87,6 @@ func Main(args []string) int {
 		err = cmdTag(rest)
 	case "export":
 		err = cmdExport(rest)
-	case "fix":
-		err = cmdFix(rest)
 	case "contents", "toc":
 		err = cmdContents(rest)
 	case "reindex":
