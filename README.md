@@ -85,35 +85,49 @@ leave it in the inbox and decide later.
             ✓ ~/thesis/ch3  #aerodynamics #welding
 ```
 
-**Browse.** `fetchpaper` with no arguments opens the inbox — everything you
-own, with a detail panel for whatever is highlighted.
+**Browse.** `fetchpaper` with no arguments opens the browser. Three views,
+`tab` to cycle or `1` `2` `3` to jump:
+
+| tab | shows |
+|---|---|
+| **inbox** | one copy of everything you own |
+| **here** | what the directory you launched from cites |
+| **projects** | every directory holding papers — `⏎` opens one |
 
 ```
-  fetchpaper · inbox                                      24 papers
-    helicopter
-  ──────────────────────────────────────────────────────────────────
-▌ Principles of helicopter aerodynamics. J.G. Leishman…       2000
+  fetchpaper  ›  ch3                                           12 papers
+
+  inbox    here 3    projects 4
+  ───────────────────━━━━━━━━━━──────────────────────────────────────────
+▌ Principles of helicopter aerodynamics. J.G. Leishman…            2000
     Stewart Houston  #aerodynamics
-  Numerical Analysis of Glauert Inflow Formula for Single…     2023
+  Numerical Analysis of Glauert Inflow Formula for Single…         2023
     Marjan Dodic et al.  #aerodynamics
-  ──────────────────────────────────────────────────────────────────
-  arXiv:2408.15857
+    ▼ 7 below
+  ───────────────────────────────────────────────────────────────────────
+  arXiv:2408.15857 · journalArticle
   This study presents a detailed analysis of the YOLOv8 object…
   in ~/thesis/ch3
-  ──────────────────────────────────────────────────────────────────
-  ↑↓ move  / search  ⏎ open  a attach  y bibtex  t cite  d delete  q quit
+
+  ↑↓ move   / search   ⏎ open   a attach   y bibtex   t cite   esc back
 ```
+
+The heavy rule tracks the active tab. Nothing paints a background, so a
+transparent terminal stays transparent, and the cursor is a left bar and added
+weight rather than a highlight block.
 
 | key | does |
 |---|---|
 | `↑` `↓` or `j` `k` | move · `g` / `G` jump to the ends |
+| `tab` · `1` `2` `3` | change view |
 | `/` | search — `esc` leaves it, `ctrl-u` clears |
-| `⏎` | **open the PDF** in your viewer |
+| `⏎` | **open the PDF** — or open a project, on the projects tab |
 | `a` | attach to the directory you launched from |
 | `y` | copy the BibTeX entry |
 | `t` | copy "Title — Authors" |
 | `b` | copy the abstract |
 | `d` | forget from the inbox, after confirming |
+| `esc` | leave a search, or close an opened project |
 | `q` | quit |
 
 Search is fuzzy over title, authors, journal and tags, **and over the full

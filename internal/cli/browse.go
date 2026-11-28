@@ -40,11 +40,33 @@ type item struct {
 	deep bool
 }
 
+// The three views. The inbox is everything you own; "here" is what this
+// directory cites; "projects" is every directory that cites anything, which
+// you can open to see its shelf.
+type tabID int
+
+const (
+	tabInbox tabID = iota
+	tabHere
+	tabProjects
+)
+
+// project is one directory that holds papers.
+type project struct {
+	dir   string
+	count int
+}
+
 type browser struct {
 	mu sync.RWMutex
 
 	all   []*item
 	shown []int
+
+	tab      tabID
+	cwd      string
+	projects []project
+	scope    string // a project opened from the projects tab
 
 	query   string
 	typing  bool
@@ -71,6 +93,7 @@ func cmdBrowse(args []string) error {
 	}
 
 	b := &browser{}
+	b.cwd, _ = os.Getwd()
 	for _, e := range ix.Entries {
 		it := &item{e: e}
 		it.meta = strings.ToLower(strings.Join([]string{
@@ -79,6 +102,7 @@ func cmdBrowse(args []string) error {
 		}, " "))
 		b.all = append(b.all, it)
 	}
+	b.buildProjects()
 	if q := strings.Join(args, " "); q != "" {
 		b.query = q
 	}
@@ -229,6 +253,56 @@ func (f filters) match(it *item) (int, bool) {
 	return total, true
 }
 
+// buildProjects collects every directory holding at least one paper, most
+// populated first. Derived from what is filed rather than configured, so it is
+// always true and never needs maintaining.
+func (b *browser) buildProjects() {
+	counts := map[string]int{}
+	for _, it := range b.all {
+		for _, u := range it.e.UsedIn {
+			counts[filepath.Dir(u)]++
+		}
+	}
+	b.projects = b.projects[:0]
+	for dir, n := range counts {
+		if _, err := os.Stat(dir); err != nil {
+			continue
+		}
+		b.projects = append(b.projects, project{dir, n})
+	}
+	sort.Slice(b.projects, func(i, j int) bool {
+		if b.projects[i].count != b.projects[j].count {
+			return b.projects[i].count > b.projects[j].count
+		}
+		return b.projects[i].dir < b.projects[j].dir
+	})
+}
+
+// inScope reports whether a paper is filed under dir.
+func inScope(it *item, dir string) bool {
+	if dir == "" {
+		return false
+	}
+	for _, u := range it.e.UsedIn {
+		if filepath.Dir(u) == dir {
+			return true
+		}
+	}
+	return false
+}
+
+// listingProjects is true when the rows are directories rather than papers.
+func (b *browser) listingProjects() bool {
+	return b.tab == tabProjects && b.scope == ""
+}
+
+func (b *browser) rowCount() int {
+	if b.listingProjects() {
+		return len(b.projects)
+	}
+	return len(b.shown)
+}
+
 func (b *browser) refilter() {
 	f := parseQuery(b.query)
 	type scored struct{ idx, score int }
@@ -236,6 +310,16 @@ func (b *browser) refilter() {
 
 	b.mu.RLock()
 	for i, it := range b.all {
+		switch b.tab {
+		case tabHere:
+			if !inScope(it, b.cwd) {
+				continue
+			}
+		case tabProjects:
+			if b.scope != "" && !inScope(it, b.scope) {
+				continue
+			}
+		}
 		if s, ok := f.match(it); ok {
 			hits = append(hits, scored{i, s})
 		}
@@ -253,8 +337,8 @@ func (b *browser) refilter() {
 	for _, h := range hits {
 		b.shown = append(b.shown, h.idx)
 	}
-	if b.cursor >= len(b.shown) {
-		b.cursor = len(b.shown) - 1
+	if b.cursor >= b.rowCount() {
+		b.cursor = b.rowCount() - 1
 	}
 	if b.cursor < 0 {
 		b.cursor = 0
@@ -263,7 +347,7 @@ func (b *browser) refilter() {
 }
 
 func (b *browser) current() *item {
-	if b.cursor < 0 || b.cursor >= len(b.shown) {
+	if b.listingProjects() || b.cursor < 0 || b.cursor >= len(b.shown) {
 		return nil
 	}
 	return b.all[b.shown[b.cursor]]
@@ -291,7 +375,7 @@ func (b *browser) run() error {
 		if err != nil || n == 0 {
 			break
 		}
-		b.key(buf[:n])
+		b.keys(buf[:n])
 	}
 	return nil
 }
