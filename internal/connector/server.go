@@ -173,7 +173,7 @@ func guard(next http.Handler) http.Handler {
 		w.Header().Set("X-Zotero-Version", Version)
 		w.Header().Set("X-Zotero-Connector-API-Version", APIVersion)
 
-		if r.Method != http.MethodPost {
+		if r.Method != http.MethodPost && !(r.Method == http.MethodGet && r.URL.Path == "/connector/ping") {
 			httpError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")
 			return
 		}
@@ -222,6 +222,15 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	case "getTranslators", "getTranslatorCode":
 		httpError(w, http.StatusNotFound, "NOT_A_TRANSLATOR_HOST")
 
+	case "saveSnapshot", "saveSingleFile":
+		// The extension falls back to snapshots when no translator matched the
+		// page. We only file papers with documents, so this is a real refusal
+		// — but the terminal says why, rather than leaving the browser's "an
+		// error occurred" as the only clue.
+		s.emit(Event{Kind: EventRejected, Title: "page snapshot",
+			Detail: "no translator matched this page — only papers with a PDF are filed"})
+		httpError(w, http.StatusNotImplemented, "SNAPSHOTS_NOT_SUPPORTED")
+
 	// Harmless to answer, pointless to implement.
 	case "hasAttachmentResolvers":
 		writeJSON(w, http.StatusOK, false)
@@ -240,12 +249,34 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) ping(w http.ResponseWriter, _ *http.Request) {
+// ping answers "is a client here?" and, more importantly, declares what this
+// client can do. The capability flags are load-bearing:
+//
+//   - supportsAttachmentUpload tells the extension to download the document
+//     inside the browser and stream us the bytes. Without it the extension
+//     never takes that path, which is the whole reason for this design.
+//   - supportsTagsAutocomplete makes tags arrive as an array rather than a
+//     comma-delimited string, so a tag containing a comma survives.
+//
+// translatorsHash is deliberately omitted. The extension compares it against
+// its own, finds no match, asks us for translators, and — because we decline —
+// falls back to repo.zotero.org, which is where we want them to come from.
+func (s *Server) ping(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<!DOCTYPE html><html><body>fetchpaper is running</body></html>")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"prefs": map[string]any{
-			"downloadAssociatedFiles": true,
-			"automaticSnapshots":      false,
-			"reportActiveURL":         false,
+			"supportsAttachmentUpload":          true,
+			"supportsTagsAutocomplete":          true,
+			"downloadAssociatedFiles":           true,
+			"automaticSnapshots":                false,
+			"canUserAddNote":                    true,
+			"googleDocsAddNoteEnabled":          false,
+			"googleDocsCitationExplorerEnabled": false,
+			"reportActiveURL":                   false,
 		},
 	})
 }
@@ -274,10 +305,19 @@ func (s *Server) selectedCollection(w http.ResponseWriter, _ *http.Request) {
 		tags = s.Tags()
 	}
 
+	// filesEditable is load-bearing and easy to miss. itemSaver.js gates the
+	// whole attachment path on it:
+	//
+	//	const response = await Zotero.Connector.callMethod("getSelectedCollection", {})
+	//	if (response.filesEditable) { await this.saveAttachmentsToZotero(...) }
+	//
+	// Omit it and the extension saves the metadata, skips the document without
+	// a word, and the capture is reaped as incomplete.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"libraryID":       1,
 		"libraryName":     "inbox",
 		"libraryEditable": true,
+		"filesEditable":   true,
 		"editable":        true,
 		"id":              nil,
 		"name":            "inbox",

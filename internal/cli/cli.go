@@ -21,6 +21,7 @@ func usage() string {
 		d("usage: fetchpaper <command> [arguments]") + "\n\n" +
 		h("  capture") + "\n" +
 		"    " + c("serve") + d("                     listen for captures from the browser") + "\n" +
+		"    " + c("inbox") + d(" [terms]             browse everything you own (also: no arguments)") + "\n" +
 		"    " + c("add") + d(" <terms>               attach a paper from the inbox to this directory") + "\n" +
 		"    " + c("add") + d(" <url|doi|arxiv|file>  acquire one directly, then attach it") + "\n\n" +
 		h("  read") + "\n" +
@@ -47,8 +48,14 @@ func usage() string {
 
 // Main dispatches a command and returns a process exit code.
 func Main(args []string) int {
+	// With no arguments at all, show the inbox. Looking at what you have is
+	// the commonest reason to run this, and a wall of help text is not an
+	// answer to it.
 	if len(args) == 0 {
-		fmt.Print(usage())
+		if err := cmdBrowse(nil); err != nil {
+			fmt.Fprintf(os.Stderr, "%s %v\n", bad(gWarn()), err)
+			return 1
+		}
 		return 0
 	}
 
@@ -65,6 +72,8 @@ func Main(args []string) int {
 
 	var err error
 	switch cmd {
+	case "inbox", "i", "browse":
+		err = cmdBrowse(rest)
 	case "serve":
 		err = requirePdftotext(func() error { return cmdServe(rest) })
 	case "add", "a":

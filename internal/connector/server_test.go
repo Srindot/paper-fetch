@@ -121,14 +121,63 @@ func TestExtensionOriginIsAccepted(t *testing.T) {
 	}
 }
 
-func TestGetMethodIsRejected(t *testing.T) {
+func TestGetMethodIsRejectedExceptOnPing(t *testing.T) {
 	hs := newHarness(t)
-	r := httptest.NewRequest(http.MethodGet, "/connector/ping", nil)
+
+	r := httptest.NewRequest(http.MethodGet, "/connector/saveItems", nil)
 	r.Header.Set("X-Zotero-Connector-API-Version", APIVersion)
 	w := httptest.NewRecorder()
 	hs.h.ServeHTTP(w, r)
 	if w.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("code = %d, want 405", w.Code)
+		t.Fatalf("saveItems GET: code = %d, want 405", w.Code)
+	}
+
+	// ping answers GET so a human can check in a browser.
+	r = httptest.NewRequest(http.MethodGet, "/connector/ping", nil)
+	r.Header.Set("X-Zotero-Connector-API-Version", APIVersion)
+	w = httptest.NewRecorder()
+	hs.h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("ping GET: code = %d, want 200", w.Code)
+	}
+}
+
+// The extension only downloads documents in the browser and streams them to us
+// when the client says it can take them. Without this flag the entire design
+// is inert, and the symptom is a page snapshot instead of a paper.
+func TestPingDeclaresAttachmentUpload(t *testing.T) {
+	hs := newHarness(t)
+	w := hs.post("/connector/ping", map[string]any{}, nil)
+	var got struct {
+		Prefs map[string]any `json:"prefs"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"supportsAttachmentUpload", "supportsTagsAutocomplete"} {
+		if got.Prefs[flag] != true {
+			t.Errorf("prefs[%s] = %v, want true", flag, got.Prefs[flag])
+		}
+	}
+	if _, present := got.Prefs["translatorsHash"]; present {
+		t.Error("translatorsHash must be absent so the extension refreshes from repo.zotero.org")
+	}
+}
+
+func TestSnapshotIsRefusedInWords(t *testing.T) {
+	hs := newHarness(t)
+	w := hs.post("/connector/saveSnapshot", map[string]any{"url": "https://example.com"}, nil)
+	if w.Code != http.StatusNotImplemented {
+		t.Fatalf("code = %d, want 501", w.Code)
+	}
+	var sawReason bool
+	for _, e := range hs.events {
+		if e.Kind == EventRejected && strings.Contains(e.Detail, "no translator matched") {
+			sawReason = true
+		}
+	}
+	if !sawReason {
+		t.Error("the terminal must explain why, not just fail")
 	}
 }
 
@@ -140,10 +189,16 @@ func TestSelectedCollectionOffersInboxFirst(t *testing.T) {
 			ID   string `json:"id"`
 			Name string `json:"name"`
 		} `json:"targets"`
-		Tags map[string][]string `json:"tags"`
+		Tags          map[string][]string `json:"tags"`
+		FilesEditable bool                `json:"filesEditable"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
+	}
+	// itemSaver.js skips the whole attachment path unless this is true, and
+	// says nothing when it does. Metadata arrives, the document never does.
+	if !got.FilesEditable {
+		t.Error("filesEditable must be true or no document is ever uploaded")
 	}
 	if len(got.Targets) != 2 {
 		t.Fatalf("targets = %d, want 2", len(got.Targets))
