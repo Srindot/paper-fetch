@@ -1,0 +1,5 @@
+/fetchpaper
+/dist/
+
+# Reference source (AGPL, not ours to ship)
+resources/

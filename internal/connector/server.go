@@ -1,0 +1,561 @@
+// Package connector speaks the local protocol that the Zotero Connector
+// browser extension uses to talk to a desktop client, so that captures land
+// here instead.
+//
+// We match the wire — paths, headers, field names, error strings — because
+// that is what compatibility requires, and write our own implementation
+// because that is what the licence requires. See docs/CONNECTOR.md.
+package connector
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/srindot/paper-fetch/internal/paper"
+)
+
+const (
+	// Addr is where the extension looks. It is not configurable on their side
+	// without changing a preference, and never leaves the loopback interface
+	// on ours.
+	Addr = "127.0.0.1:23119"
+
+	// Version is what we report as X-Zotero-Version. The extension treats the
+	// presence of this header as proof it is talking to a real client, and
+	// gates a few payload shapes on the value.
+	Version = "7.0.11"
+
+	// APIVersion is the connector protocol generation we implement.
+	APIVersion = "3"
+
+	// maxAttachment caps a single streamed document.
+	maxAttachment = 512 << 20
+
+	// maxJSON caps any metadata request body.
+	maxJSON = 8 << 20
+)
+
+// Target is a destination the extension offers in its save popup. The inbox is
+// always first, so a capture never forces a filing decision you cannot yet
+// make.
+type Target struct {
+	ID   string // a project directory, or "" for the inbox alone
+	Name string
+}
+
+// Capture is one complete paper: a record and the document it must have.
+type Capture struct {
+	Paper  *paper.Paper
+	PDF    string // staged file, owned by the caller once File returns
+	Target string
+	Note   string
+}
+
+// Event reports what the server is doing, for the terminal to render.
+type Event struct {
+	Kind   string // listening, opened, attached, filed, rejected, refused
+	Title  string
+	Detail string
+	Tags   []string
+	Bytes  int64
+	Err    error
+}
+
+const (
+	EventListening = "listening"
+	EventOpened    = "opened"
+	EventAttached  = "attached"
+	EventFiled     = "filed"
+	EventRejected  = "rejected"
+	EventRefused   = "refused"
+)
+
+// Server implements the client side of the connector protocol.
+type Server struct {
+	// Targets lists the destinations offered in the save popup.
+	Targets func() []Target
+	// Tags lists existing tags, for autocompletion in the popup.
+	Tags func() []string
+	// File stores a completed capture. It owns Capture.PDF afterwards.
+	File func(Capture) error
+	// Emit reports progress. Optional.
+	Emit func(Event)
+
+	// Staging is where documents are streamed while a session is open.
+	Staging string
+
+	// SessionTTL bounds how long a save may remain incomplete.
+	SessionTTL time.Duration
+
+	sessions *sessionStore
+}
+
+func (s *Server) emit(e Event) {
+	if s.Emit != nil {
+		s.Emit(e)
+	}
+}
+
+func (s *Server) init() error {
+	if s.SessionTTL == 0 {
+		s.SessionTTL = 2 * time.Minute
+	}
+	if s.Staging == "" {
+		s.Staging = filepath.Join(os.TempDir(), "fetchpaper-staging")
+	}
+	if err := os.MkdirAll(s.Staging, 0o700); err != nil {
+		return err
+	}
+	s.sessions = newSessionStore(s.SessionTTL)
+	return nil
+}
+
+// Handler builds the HTTP routing. Exposed so tests can drive it without a
+// listener.
+func (s *Server) Handler() (http.Handler, error) {
+	if s.sessions == nil {
+		if err := s.init(); err != nil {
+			return nil, err
+		}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/connector/", s.route)
+	return guard(mux), nil
+}
+
+// Serve listens until the context's listener is closed.
+func (s *Server) Serve(ln net.Listener) error {
+	h, err := s.Handler()
+	if err != nil {
+		return err
+	}
+	go s.reap()
+	s.emit(Event{Kind: EventListening, Detail: ln.Addr().String()})
+	srv := &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	return srv.Serve(ln)
+}
+
+// Listen binds the loopback address, reporting a collision with a real Zotero
+// install as what it is.
+func Listen() (net.Listener, error) {
+	ln, err := net.Listen("tcp", Addr)
+	if err != nil {
+		if isInUse(err) {
+			return nil, fmt.Errorf("%s is already in use — Zotero itself is probably running", Addr)
+		}
+		return nil, err
+	}
+	return ln, nil
+}
+
+func isInUse(err error) bool {
+	return strings.Contains(err.Error(), "address already in use")
+}
+
+// guard enforces the rules in docs/CONNECTOR.md, "The listener is a write
+// endpoint". Any page you visit can issue requests to loopback, and this
+// server writes files to disk, so its input is treated as hostile.
+func guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Identify ourselves on every response, including errors: the
+		// extension reads the absence of this header as "no client here".
+		w.Header().Set("X-Zotero-Version", Version)
+		w.Header().Set("X-Zotero-Connector-API-Version", APIVersion)
+
+		if r.Method != http.MethodPost {
+			httpError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")
+			return
+		}
+		if r.Header.Get("X-Zotero-Connector-API-Version") == "" {
+			httpError(w, http.StatusBadRequest, "NOT_A_CONNECTOR_REQUEST")
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" && !allowedOrigin(o) {
+			httpError(w, http.StatusForbidden, "ORIGIN_NOT_ALLOWED")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// allowedOrigin accepts the extension's own origins and nothing from the open
+// web. A page that wants us to write files does not get to.
+func allowedOrigin(o string) bool {
+	switch {
+	case strings.HasPrefix(o, "chrome-extension://"),
+		strings.HasPrefix(o, "moz-extension://"),
+		strings.HasPrefix(o, "safari-web-extension://"),
+		o == "null":
+		return true
+	}
+	return false
+}
+
+func (s *Server) route(w http.ResponseWriter, r *http.Request) {
+	method := strings.TrimPrefix(r.URL.Path, "/connector/")
+	switch method {
+	case "ping":
+		s.ping(w, r)
+	case "getSelectedCollection":
+		s.selectedCollection(w, r)
+	case "saveItems":
+		s.saveItems(w, r)
+	case "saveAttachment":
+		s.saveAttachment(w, r)
+	case "updateSession":
+		s.updateSession(w, r)
+
+	// Declined deliberately. Both call sites in the extension swallow the
+	// failure and fall back to repo.zotero.org, which is a better source of
+	// translators than anything we could vendor and keep in sync.
+	case "getTranslators", "getTranslatorCode":
+		httpError(w, http.StatusNotFound, "NOT_A_TRANSLATOR_HOST")
+
+	// Harmless to answer, pointless to implement.
+	case "hasAttachmentResolvers":
+		writeJSON(w, http.StatusOK, false)
+	case "getClientHostnames":
+		writeJSON(w, http.StatusOK, []string{})
+	case "delaySync", "sendToBack", "bringToFront":
+		w.WriteHeader(http.StatusNoContent)
+
+	default:
+		// Never silent. An unimplemented method is named, logged, and visible
+		// in the terminal, because a capture that vanishes quietly is the
+		// failure mode this whole design exists to remove.
+		s.emit(Event{Kind: EventRefused, Title: method,
+			Detail: "the extension asked for a method we do not implement"})
+		httpError(w, http.StatusNotImplemented, "METHOD_NOT_IMPLEMENTED: "+method)
+	}
+}
+
+func (s *Server) ping(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"prefs": map[string]any{
+			"downloadAssociatedFiles": true,
+			"automaticSnapshots":      false,
+			"reportActiveURL":         false,
+		},
+	})
+}
+
+// selectedCollection answers the save popup's question of where this is going
+// and which tags already exist. The response shape is Zotero's.
+func (s *Server) selectedCollection(w http.ResponseWriter, _ *http.Request) {
+	targets := []Target{{ID: "", Name: "inbox"}}
+	if s.Targets != nil {
+		targets = append(targets, s.Targets()...)
+	}
+
+	out := []map[string]any{}
+	for i, t := range targets {
+		out = append(out, map[string]any{
+			"id":       targetID(t.ID),
+			"name":     t.Name,
+			"level":    boolToInt(i > 0),
+			"editable": true,
+			"recent":   i == 0,
+		})
+	}
+
+	tags := []string{}
+	if s.Tags != nil {
+		tags = s.Tags()
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"libraryID":       1,
+		"libraryName":     "inbox",
+		"libraryEditable": true,
+		"editable":        true,
+		"id":              nil,
+		"name":            "inbox",
+		"targets":         out,
+		"tags":            map[string]any{"L1": tags},
+	})
+}
+
+func targetID(dir string) string {
+	if dir == "" {
+		return "L1"
+	}
+	return "C" + dir
+}
+
+func targetDir(id string) string {
+	if id == "" || id == "L1" {
+		return ""
+	}
+	return strings.TrimPrefix(id, "C")
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+type saveItemsRequest struct {
+	SessionID string `json:"sessionID"`
+	URI       string `json:"uri"`
+	Target    string `json:"target"`
+	Items     []Item `json:"items"`
+}
+
+func (s *Server) saveItems(w http.ResponseWriter, r *http.Request) {
+	var req saveItemsRequest
+	if err := readJSON(r, &req); err != nil {
+		httpError(w, http.StatusBadRequest, "INVALID_JSON")
+		return
+	}
+	if req.SessionID == "" {
+		httpError(w, http.StatusBadRequest, "SESSION_ID_NOT_PROVIDED")
+		return
+	}
+
+	sess := s.sessions.open(req.SessionID)
+	sess.revise(targetDir(req.Target), "", nil)
+
+	for i, it := range req.Items {
+		p := toPaper(it)
+		if p.URL == "" {
+			p.URL = req.URI
+		}
+		key := it.Key
+		if key == "" {
+			key = fmt.Sprintf("item-%d", i)
+		}
+		sess.addItem(key, p)
+		s.emit(Event{Kind: EventOpened, Title: p.Title, Detail: displayAuthors(p), Tags: p.Tags})
+	}
+
+	writeJSON(w, http.StatusCreated, req.Items)
+}
+
+type attachmentMetadata struct {
+	SessionID    string `json:"sessionID"`
+	ParentItemID string `json:"parentItemID"`
+	Title        string `json:"title"`
+	URL          string `json:"url"`
+	ContentType  string `json:"contentType"`
+}
+
+// saveAttachment receives the document itself: raw bytes in the body, with the
+// routing information in an X-Metadata header. This is the half of the design
+// that nothing else provides, because the extension downloads it inside the
+// browser with the session and institutional access you already have.
+func (s *Server) saveAttachment(w http.ResponseWriter, r *http.Request) {
+	raw := r.Header.Get("X-Metadata")
+	if raw == "" {
+		httpError(w, http.StatusBadRequest, "METADATA_NOT_PROVIDED")
+		return
+	}
+	var meta attachmentMetadata
+	if err := json.Unmarshal([]byte(raw), &meta); err != nil {
+		httpError(w, http.StatusBadRequest, "METADATA_NOT_PROVIDED")
+		return
+	}
+	sessionID := meta.SessionID
+	if sessionID == "" {
+		sessionID = r.URL.Query().Get("sessionID")
+	}
+	if sessionID == "" {
+		httpError(w, http.StatusBadRequest, "SESSION_ID_NOT_PROVIDED")
+		return
+	}
+	sess, ok := s.sessions.get(sessionID)
+	if !ok {
+		httpError(w, http.StatusBadRequest, "SESSION_NOT_FOUND")
+		return
+	}
+
+	staged, n, err := s.stage(r.Body)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "WRITE_FAILED")
+		return
+	}
+	if !looksLikePDF(staged) {
+		os.Remove(staged)
+		s.emit(Event{Kind: EventRejected, Title: meta.Title,
+			Detail: "the file received was not a PDF"})
+		httpError(w, http.StatusBadRequest, "NOT_A_PDF")
+		return
+	}
+
+	sess.attach(meta.ParentItemID, staged)
+	s.emit(Event{Kind: EventAttached, Title: meta.Title, Bytes: n})
+
+	s.finish(sess)
+	writeJSON(w, http.StatusCreated, map[string]any{})
+}
+
+type updateSessionRequest struct {
+	SessionID string          `json:"sessionID"`
+	Target    string          `json:"target"`
+	Note      string          `json:"note"`
+	Tags      json.RawMessage `json:"tags"`
+}
+
+func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
+	var req updateSessionRequest
+	if err := readJSON(r, &req); err != nil {
+		httpError(w, http.StatusBadRequest, "INVALID_JSON")
+		return
+	}
+	if req.SessionID == "" {
+		httpError(w, http.StatusBadRequest, "SESSION_ID_NOT_PROVIDED")
+		return
+	}
+	sess, ok := s.sessions.get(req.SessionID)
+	if !ok {
+		httpError(w, http.StatusBadRequest, "SESSION_NOT_FOUND")
+		return
+	}
+	sess.revise(targetDir(req.Target), req.Note, parseTags(req.Tags))
+	s.finish(sess)
+	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+// parseTags accepts both shapes the extension sends: an array on recent
+// versions, and a comma-delimited string on older ones. Accepting both costs
+// nothing and silently losing a tag costs a paper's filing.
+func parseTags(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err == nil {
+		return dedupe(trimAll(list))
+	}
+	var joined string
+	if err := json.Unmarshal(raw, &joined); err == nil {
+		return dedupe(trimAll(strings.Split(joined, ",")))
+	}
+	return nil
+}
+
+func trimAll(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		out = append(out, strings.TrimSpace(v))
+	}
+	return out
+}
+
+// finish files every capture in the session that has both a record and a
+// document, and closes the session once nothing is left outstanding.
+func (s *Server) finish(sess *session) {
+	ready := sess.complete()
+	if len(ready) == 0 {
+		return
+	}
+	if len(sess.incomplete()) > 0 {
+		// Another document is still arriving; wait for it so that tags set
+		// afterwards apply to the whole save.
+		return
+	}
+
+	sess.mu.Lock()
+	if sess.done {
+		sess.mu.Unlock()
+		return
+	}
+	sess.done = true
+	sess.mu.Unlock()
+
+	for _, c := range ready {
+		if s.File == nil {
+			continue
+		}
+		if err := s.File(c); err != nil {
+			os.Remove(c.PDF)
+			s.emit(Event{Kind: EventRejected, Title: c.Paper.Title, Err: err})
+			continue
+		}
+		s.emit(Event{Kind: EventFiled, Title: c.Paper.Title, Detail: c.Target, Tags: c.Paper.Tags})
+	}
+	s.sessions.close(sess.id)
+}
+
+// reap discards sessions that never received a document. Those are failed
+// captures, and the user is told rather than left to discover an empty inbox.
+func (s *Server) reap() {
+	t := time.NewTicker(20 * time.Second)
+	defer t.Stop()
+	for range t.C {
+		for _, sess := range s.sessions.expired(time.Now()) {
+			for _, p := range sess.incomplete() {
+				s.emit(Event{Kind: EventRejected, Title: p.Title,
+					Detail: "no document arrived — nothing was saved",
+					Err:    errors.New("no attachment")})
+			}
+			sess.discard()
+		}
+	}
+}
+
+func (s *Server) stage(body io.Reader) (string, int64, error) {
+	f, err := os.CreateTemp(s.Staging, "capture-*.pdf")
+	if err != nil {
+		return "", 0, err
+	}
+	n, err := io.Copy(f, io.LimitReader(body, maxAttachment))
+	cerr := f.Close()
+	if err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", 0, err
+	}
+	return f.Name(), n, nil
+}
+
+// looksLikePDF checks the magic bytes. The extension can hand us a login page
+// when a download silently fails, and a login page filed as a paper is exactly
+// the quiet failure this design removes.
+func looksLikePDF(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var head [5]byte
+	if _, err := io.ReadFull(f, head[:]); err != nil {
+		return false
+	}
+	return string(head[:]) == "%PDF-"
+}
+
+func displayAuthors(p *paper.Paper) string {
+	if len(p.Authors) == 0 {
+		return ""
+	}
+	return p.AuthorLine()
+}
+
+func readJSON(r *http.Request, v any) error {
+	return json.NewDecoder(io.LimitReader(r.Body, maxJSON)).Decode(v)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func httpError(w http.ResponseWriter, code int, reason string) {
+	writeJSON(w, code, map[string]string{"error": reason})
+}

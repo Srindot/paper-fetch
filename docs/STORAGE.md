@@ -1,0 +1,243 @@
+# The life of a paper
+
+Status: design, not yet built. Companion to CONNECTOR.md, which covers how a
+paper arrives. This covers everything after.
+
+Supersedes the three-place model (inbox / library / project) in ARCHITECTURE.md
+§4. There are now two places.
+
+## The flow
+
+1. **Capture.** You find a paper in the browser and save it with tags and an
+   optional note. The extractor translates the page and downloads the PDF with
+   your own session. See CONNECTOR.md.
+2. **Inbox.** Exactly one copy is stored, with its text extracted to Markdown.
+3. **Read.** `fetchpaper read` opens it in Okular. Highlights you make are
+   harvested back into the inbox as plain text.
+4. **Cite.** In a project you run `fetchpaper add <query>`, which links the
+   paper into that project's reference directory and writes it into
+   `contents.md`.
+5. **Use.** Per-paper actions copy the title, the authors, the abstract or the
+   BibTeX entry to the clipboard.
+6. **Remove.** From a project, or from the inbox entirely — the latter only
+   after being told what still references it.
+
+## Two places
+
+**The inbox** — `~/.local/share/fetchpaper/inbox`, one directory per paper:
+
+    Kuchel_1929_Autogenous_welding_in_airplane_construction/
+      paper.pdf          the document, byte-for-byte as downloaded
+      fulltext.md        extracted text, reflowed and searchable
+      info.yaml          metadata, yours to edit
+      ref.bib            retrieved BibTeX
+      annotations.json   highlights harvested from Okular
+      highlights.md      the same, as readable text
+      thumb.png          first page, cached for the picker
+      provenance.yaml    where all of the above came from, incl. raw Zotero JSON
+
+**A project** — wherever you work, e.g. `~/thesis/ch3/lit_survey/`:
+
+    contents.md          every paper here, grouped by tag
+    Kuchel_1929_Autogenous_welding_in_airplane_construction/
+      paper.pdf          hardlink into the inbox
+      fulltext.md        hardlink into the inbox
+      notes.md           your writing — a real file, local to this project
+
+**A note on the name.** "Inbox" normally means a staging pile you empty. Here
+it means the opposite: the complete, permanent collection of everything you
+own. A paper with no project is not pending — it is simply unattached. The
+word is the one in use for this tool; the definition is this paragraph.
+
+This is also why there is no separate staging area. The old design had an
+inbox for "I want this but do not know where it belongs yet"; that is just a
+paper with no project, which the inbox already represents. Accordingly the
+extractor's destination list offers **"inbox only" first**, so capture never
+forces a filing decision you cannot yet make.
+
+`info.yaml` records `used_in`, so the inbox always knows which projects a
+paper is attached to, and `fetchpaper list` prints them.
+
+The split between the two places is: **highlights are global, notes are
+local.** What struck you in the paper is a property of the paper and belongs in
+the inbox. What you are arguing in chapter three is a property of the project.
+Conflating them is what forces other tools to choose between a shared library
+and per-project context; keeping them apart means we need neither compromise.
+
+## Decision: hardlinks, not symlinks
+
+The original design gave each project an independent copy. That is wrong for
+one decisive reason: **annotations do not propagate.** Highlight a paper in one
+project and the other copies know nothing about it. With one copy and
+highlighting as a first-class feature, independent copies cannot work.
+
+Symlinks are the obvious fix and are also wrong. Git stores a symlink as a
+symlink, so cloning a project on another machine yields dangling links into an
+inbox that is not there — which breaks the promise the README leads with.
+Backup tools that do not follow links silently archive nothing. Windows needs
+elevated privileges to create them.
+
+**Hardlinks give both properties.** One copy on disk (one inode), but a real
+directory entry in the project: git stores the content, clones work, backups
+work, and annotations are shared because it is literally the same bytes.
+
+Accepted in exchange:
+
+- the inbox and the project must be on the same filesystem
+- a fresh `git clone` materialises independent files rather than links, which
+  is correct on a different machine but means link structure is not itself
+  preserved
+- a program that writes by replace-then-rename would break the link; nothing
+  in our flow does, because the PDF is never modified in place
+
+`fetchpaper materialize <dir>` converts a project's links into independent
+copies, for archiving or for handing the directory to someone else.
+
+**The README's promise survives intact.** Hardlinks are indistinguishable
+from ordinary files to `cp`, `git`, `tar` and `rsync` — all of them store
+content, so a copied or cloned project carries real papers and needs no inbox.
+Verified for both `cp -r` and `git clone`. What a copy loses is only the
+deduplication, which is the correct outcome on another machine.
+
+A useful consequence: the data lives as long as any link to it does, so
+`fetchpaper forget` removing the inbox entry does not destroy a project copy
+that still points at the same inode.
+
+## Decision: annotations live beside the PDF, not inside it
+
+Okular stores annotations by default in a `docdata` XML outside the document,
+keyed by file size and name. Since 0.15 with Poppler 0.20+ it can also write
+them into the PDF.
+
+We use neither as the store of record:
+
+- **Okular's `docdata`** is outside the inbox, invisible to backup, and keyed
+  on a filename we control and may change.
+- **Embedding into the PDF** means the stored copy is no longer the document as
+  published. Its bytes change every time you read it, it stops being
+  reproducible, and it breaks the hardlink the moment a writer replaces it.
+
+Instead, `fetchpaper read` opens Okular and harvests annotations on exit into
+`annotations.json` and `highlights.md`. The PDF stays pristine, the highlights
+are plain text, they survive this tool, and they become the best search signal
+in the system.
+
+## Decision: no document, no entry
+
+A paper with no PDF is a failed capture, not a partial one, and nothing is
+written. The reasoning and the recovery path are in CONNECTOR.md. Stated here
+because it is a storage invariant: **every directory in the inbox contains a
+`paper.pdf`.** Nothing else has to check for its absence.
+
+## Duplicates: deliberately dumb
+
+If a capture's DOI or arXiv ID already exists in the inbox, say so and store it
+anyway. No merge command, no identity heuristics, no near-match prompting.
+
+The hard case — an arXiv preprint and its published version being the same work
+under two DOIs — is not worth automating for a single user who can see both
+entries and delete one. Revisit only if it becomes a daily annoyance.
+
+## Item types
+
+Zotero items carry an `itemType`: `journalArticle`, `book`, `bookSection`,
+`thesis`, `report`, `conferencePaper`, `preprint`, `webpage`, `dataset`,
+`standard`, and roughly thirty more. Store it verbatim in `info.yaml` and
+filter and sort on it:
+
+    fetchpaper list -type book
+
+No further modelling. The type is Zotero's vocabulary, not ours, and inventing
+a parallel one would only lose information.
+
+## Removing
+
+With one copy, deletion is the only irreversible operation here, so it is
+explicit at both levels:
+
+- `fetchpaper remove <query>` unlinks the paper from the current project and
+  drops its `contents.md` entry. The inbox is untouched.
+- `fetchpaper forget <query>` deletes it from the inbox. It first lists every
+  project in `used_in` that still references it and refuses without
+  confirmation, in the manner of `fetchpaper fix`.
+
+## Project actions
+
+Per paper, copying to the clipboard via `wl-copy` or `xclip`:
+
+    fetchpaper cite <query>             BibTeX entry
+    fetchpaper copy <query>             "Title — Authors"
+    fetchpaper copy -abstract <query>
+    fetchpaper copy -authors <query>
+
+`contents.md` is unchanged from the current implementation: append-only,
+grouped by tag, carrying title, authors, abstract and BibTeX, with hand edits
+preserved.
+
+## Finding a paper
+
+**The picker shows a thumbnail.** `pdftoppm` is already a dependency via
+poppler, and the first page is rendered once and cached as `thumb.png`.
+Rendering goes through the kitty graphics protocol. Outside kitty, or when
+output is piped, it degrades to the plain list — a thumbnail is never
+load-bearing.
+
+**Search covers the whole corpus, not just metadata.** Today `index.Search`
+substring-matches title, authors, journal, tags and identifiers, and never
+reads the `fulltext.md` it went to the trouble of extracting. The corpus
+should be:
+
+| field | weight |
+|---|---|
+| your highlights | highest |
+| title, authors, tags | high |
+| abstract | medium |
+| full text | low, but present |
+
+Ranking your own highlights first is the part worth building. What you
+bothered to mark is the strongest available signal of what you meant, and no
+other reference manager searches it well.
+
+Query surface, one box:
+
+    fetchpaper search tag:vision author:ho year:>2020 diffusion
+
+with fuzzy matching on the free terms — `internal/cli/fuzzy.go` already exists
+— and results showing the **matching snippet in context** rather than only a
+title, so you can tell which of four hits is the one you want.
+
+## Concurrency
+
+The index is one file listing every paper. Two processes that read it, each
+add an entry, and each write it back will lose one of the two: the paper is on
+disk and missing from search until the next `reindex`.
+
+This is rare today and becomes likely under socket activation, where a browser
+capture and a terminal command really are separate processes that can overlap.
+Take a lock file before any index write.
+
+## Carried-over defects
+
+Two bugs from the earlier code review survive the redesign and must be fixed
+rather than inherited:
+
+- **Tags diverge.** They are stored both in `info.yaml` and in the index, which
+  can disagree, and filing a paper into a second project can destroy the tags
+  the first project set. This matters more now: tags arrive from the browser
+  and are the primary organising axis.
+- **`fetchpaper tag` deletes `info.yaml` before writing its replacement.** A
+  failed write loses the file — and in this design that is the only copy.
+
+The other five were in the picker, which this design deletes.
+
+## Not doing
+
+**No migration.** The twelve directories presently under
+`~/projects/Spin_drone-controller/lit_survey/` are test data. Nothing reads or
+rewrites them, and no command touches them unless run deliberately.
+
+## Open questions
+
+- Whether `notes.md` should also be searchable, or kept out so that searching
+  your sources is not polluted by searching your drafts.
+- Whether a paper may be linked into a project under more than one name.

@@ -1,0 +1,115 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="theme.css" />
+    <style>
+      * { box-sizing: border-box; }
+
+      body {
+        width: 348px;
+        margin: 0;
+        padding: 14px 16px 16px;
+        background: var(--base);
+        color: var(--text);
+        font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+
+      .brand {
+        display: flex; align-items: baseline; gap: 6px;
+        font-size: 11px; letter-spacing: 0.04em;
+        color: var(--rose); margin-bottom: 10px;
+      }
+      .brand .hint { margin-left: auto; color: var(--muted); letter-spacing: 0; }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--hl-med);
+        border-radius: 9px;
+        padding: 10px 12px;
+        margin-bottom: 12px;
+      }
+      #title {
+        font-weight: 600; line-height: 1.35;
+        display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+        overflow: hidden; overflow-wrap: anywhere;
+      }
+      #sub {
+        margin-top: 5px; font-size: 11.5px; color: var(--subtle);
+        overflow-wrap: anywhere;
+      }
+      #sub .id { color: var(--foam); }
+      #sub .warn { color: var(--gold); }
+
+      label {
+        display: block; font-size: 10.5px; letter-spacing: 0.04em;
+        text-transform: uppercase; color: var(--muted); margin-bottom: 5px;
+      }
+
+      input {
+        width: 100%; padding: 7px 10px;
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--hl-med);
+        border-radius: 7px;
+        font: inherit;
+        outline: none;
+      }
+      input::placeholder { color: var(--muted); }
+      input:focus { border-color: var(--iris); }
+
+      #recent { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; min-height: 2px; }
+      .chip {
+        font: inherit; font-size: 11px; line-height: 1.6;
+        padding: 1px 9px 2px; cursor: pointer;
+        background: transparent; color: var(--subtle);
+        border: 1px solid var(--hl-med); border-radius: 999px;
+        display: inline-flex; align-items: center; gap: 5px;
+      }
+      .chip:hover { border-color: var(--iris); color: var(--text); }
+      .chip.on { background: var(--iris); border-color: var(--iris); color: var(--base); }
+      .chip .key {
+        font-size: 9px; opacity: 0.65; font-variant-numeric: tabular-nums;
+      }
+
+      #save {
+        width: 100%; margin-top: 14px; padding: 9px;
+        background: var(--iris); color: var(--base);
+        border: 0; border-radius: 7px;
+        font: inherit; font-weight: 600; cursor: pointer;
+      }
+      #save:hover:not(:disabled) { background: var(--rose); }
+      #save:disabled { background: var(--hl-med); color: var(--muted); cursor: default; }
+
+      #status {
+        margin-top: 9px; min-height: 16px;
+        font-size: 11.5px; color: var(--muted); text-align: center;
+      }
+      #status.ok { color: var(--foam); }
+      #status.err { color: var(--love); }
+    </style>
+  </head>
+  <body>
+    <div class="brand">
+      <span>fetchpaper</span>
+      <span class="hint">enter to save &middot; esc to close</span>
+    </div>
+
+    <div class="card">
+      <div id="title">Reading page…</div>
+      <div id="sub"></div>
+    </div>
+
+    <label for="tags">Tags</label>
+    <input id="tags" list="known" autocomplete="off" spellcheck="false"
+           placeholder="robotics, control" />
+    <datalist id="known"></datalist>
+    <div id="recent"></div>
+
+    <button id="save" disabled>Save to inbox</button>
+    <div id="status"></div>
+
+    <script src="capture.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
