@@ -8,6 +8,7 @@ package index
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -51,8 +52,13 @@ func Load() (*Index, error) {
 	}
 	idx := New()
 	if err := json.Unmarshal(b, idx); err != nil {
-		// A corrupt cache is not a crisis: it can be rebuilt from disk.
-		return New(), nil
+		// A corrupt cache is not a crisis, but returning it empty was: the
+		// next save wrote the emptiness back. It is a cache, so rebuild it.
+		fresh := New()
+		if _, rerr := fresh.Rebuild(); rerr != nil {
+			return nil, fmt.Errorf("index unreadable and rebuild failed: %w", rerr)
+		}
+		return fresh, nil
 	}
 	if idx.Entries == nil {
 		idx.Entries = map[string]Entry{}
@@ -69,7 +75,55 @@ func (ix *Index) Save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o644)
+	// Write beside the target and rename over it: a reader in another process
+	// sees the old index or the new one, never half of either.
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".index-*.json")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// Update runs a read-modify-write under the lock, so two processes changing
+// the index at once cannot lose each other's change.
+func Update(fn func(*Index) error) error {
+	unlock, err := lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	ix, err := Load()
+	if err != nil {
+		return err
+	}
+	if err := fn(ix); err != nil {
+		return err
+	}
+	return ix.Save()
+}
+
+// Refresh rebuilds the whole cache from disk under the lock. Rebuilding is
+// always correct, because nothing lives only in the index.
+func Refresh() error {
+	unlock, err := lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	ix := New()
+	if _, err := ix.Rebuild(); err != nil {
+		return err
+	}
+	return ix.Save()
 }
 
 // EntryFor builds an index entry from a record.

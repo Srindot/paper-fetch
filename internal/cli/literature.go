@@ -232,7 +232,7 @@ func cmdOpen(args []string) error {
 		return fmt.Errorf("no PDF stored for %q", p.Title)
 	}
 	fmt.Printf("%s %s\n", dim("opening"), bold(truncate(p.Title, 64)))
-	return openExternal(pdf)
+	return openPDF(pdf)
 }
 
 // cmdNotes opens your notes in $EDITOR.
@@ -323,4 +323,31 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// openPDF opens a paper in your reader. Okular is preferred when present and
+// is asked with --unique, so every paper lands in the one window — as a tab,
+// when Okular's "open new files in tabs" is on. FETCHPAPER_READER overrides.
+func openPDF(p string) error {
+	if r := os.Getenv("FETCHPAPER_READER"); r != "" {
+		argv := strings.Fields(r)
+		return detach(exec.Command(argv[0], append(argv[1:], p)...))
+	}
+	if path, err := exec.LookPath("okular"); err == nil {
+		return detach(exec.Command(path, "--unique", p))
+	}
+	return openExternal(p)
+}
+
+// detach starts a viewer without tying it to this terminal: its output would
+// otherwise scribble over the browser, and quitting the browser would take
+// the viewer down with it.
+func detach(cmd *exec.Cmd) error {
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
+	cmd.SysProcAttr = detachAttr()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
 }

@@ -416,3 +416,11 @@ func contains(xs []string, v string) bool {
 	}
 	return false
 }
+
+func TestArxivIDIsReadFromArxivsOwnDOI(t *testing.T) {
+	p := toPaper(Item{ItemType: "preprint", Title: "Introduction to Reinforcement Learning",
+		DOI: "10.48550/arXiv.2408.07712"})
+	if p.ArxivID != "2408.07712" {
+		t.Errorf("arxiv id = %q, want 2408.07712", p.ArxivID)
+	}
+}

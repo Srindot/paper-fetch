@@ -15,14 +15,15 @@ translators, downloaded with your own session, and filed:
 
 ```
 ~/thesis/ch3/
-├── contents.md        every paper here, grouped by tag
-└── Ho_2020_Denoising_Diffusion_Probabilistic_Models/
-    ├── paper.pdf      hardlink to the one copy in your inbox
-    ├── fulltext.md    extracted text, reflowed and searchable
-    ├── info.yaml      structured metadata, yours to edit
-    ├── notes.md       your writing
-    ├── ref.bib        a real BibTeX entry
-    └── provenance.yaml  where all of the above came from
+└── literature_survey/
+    ├── contents.md            every paper here, grouped by tag
+    └── He_2016_Deep_Residual_Learning_for_Image_Recognition/
+        ├── paper.pdf          ┐
+        ├── fulltext.md        │ hardlinks to the one copy in your inbox
+        ├── info.yaml          │ — edit or retag anywhere, every project sees it
+        ├── ref.bib            ┘
+        ├── notes.md           yours, local to this project
+        └── provenance.yaml    where all of the above came from
 ```
 
 Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
@@ -47,7 +48,7 @@ so acquisition is theirs and storage is ours.
 
 ## Install
 
-Needs Go 1.25+ to build and `pdftotext` at runtime.
+Needs Go 1.25+ to build, and `pdftotext` and `pdftoppm` (poppler) at runtime.
 
 ```bash
 sudo apt install poppler-utils      # Debian/Ubuntu
@@ -55,12 +56,26 @@ sudo dnf install poppler-utils      # Fedora
 sudo pacman -S poppler              # Arch
 
 make install                        # builds and installs to ~/.local/bin
-make test
+fetchpaper service install          # wake on capture, sleep otherwise
 ```
 
 Then install the **Zotero Connector** browser extension. You do *not* need
 Zotero itself — the extension talks to whatever answers on `127.0.0.1:23119`,
-and `fetchpaper serve` answers.
+and fetchpaper answers.
+
+`fetchpaper service install` writes a systemd user socket and service. systemd
+holds the port while nothing is running and starts fetchpaper on the first
+connection from your browser; fetchpaper exits again after five idle minutes.
+Nothing stays resident. `fetchpaper service status` shows whether it is
+listening and whether it is awake, and `fetchpaper service uninstall` removes
+it. Without systemd, run `fetchpaper serve` in a terminal instead.
+
+**Reading.** If Okular is installed, papers open in it with `--unique`, so
+every paper you open lands in the same window. Turn on Okular's *Settings →
+Configure Okular → General → Open new files in tabs* (or
+`kwriteconfig5 --file okularpartrc --group General --key ShellOpenFileInTabs true`)
+and each one becomes a tab, switched with `Ctrl+.` and `Ctrl+,`. Set
+`FETCHPAPER_READER` to use another viewer.
 
 ## Use
 
@@ -143,12 +158,28 @@ fetchpaper inbox "tag:vision author:ho year:>2020 diffusion"
 `tag:` `author:` `type:` and `year:` (with `>` or `<`) are exact; everything
 else is fuzzy. Piping the output falls back to a plain list.
 
-**Attach.** A paper in the inbox is attached to a project by naming it:
+**Attach.** A paper in the inbox is attached to a project by naming it, or
+with `a` in the browser:
 
 ```bash
 cd ~/thesis/ch3
 fetchpaper add glauert
+fetchpaper add -tag rotor,inflow glauert     # tag it while you are at it
 ```
+
+It lands on the project's shelf, `literature_survey/`, as hardlinks — the
+original PDF and its Markdown, one copy on disk however many projects cite it —
+and `literature_survey/contents.md` gains an entry.
+
+**Remove.** Inside a project, `d` in the browser — or:
+
+```bash
+fetchpaper remove glauert        # off this project's shelf; the inbox keeps it
+fetchpaper forget glauert        # out of the inbox; project copies keep working
+```
+
+Both ask first and say exactly what they will touch, including any notes you
+would lose. Without a terminal they refuse unless given `-y`.
 
 **Without a browser.** A link, an identifier or a file works from the terminal:
 
@@ -195,17 +226,22 @@ disable it; piped output is never coloured.
 | | Path | Holds |
 |---|---|---|
 | **Inbox** | `~/.local/share/fetchpaper/inbox` | one copy of everything you own |
-| **Project** | wherever you work | hardlinks to it, plus your notes |
+| **Project** | `<project>/literature_survey/` | hardlinks to it, `contents.md`, your notes |
 
 Override the inbox with `FETCHPAPER_LIBRARY`.
 
 "Inbox" means the complete collection, not a pile to empty. A paper attached to
 no project is not pending — it is simply unattached.
 
-Projects hold **hardlinks**, not copies and not symlinks: one copy on disk, but
-a real directory entry. `git`, `cp`, `tar` and `rsync` all carry the content, so
-a cloned project needs no inbox — while an annotation made in one project is
-visible from every other, because it is literally the same bytes.
+Projects hold **hardlinks**, not copies and not symlinks. The PDF, the extracted
+Markdown, `info.yaml` and `ref.bib` exist once on disk with a name in the inbox
+and a name in each project. `git`, `cp`, `tar` and `rsync` all carry the
+content, so a cloned project needs no inbox; and because the record is shared,
+retagging or correcting a paper anywhere is seen everywhere. `notes.md` is the
+one file that belongs to the project alone.
+
+Each paper also gets a `thumb.png` of its first page in the inbox, made once
+for the browser's preview.
 
 ## No document, no save
 
@@ -245,12 +281,14 @@ The index at `<inbox>/.index.json` is a cache. Delete it and run
 
 ## Status
 
-Working: the connector, the command line, storage, `contents.md`, search,
+Working: capture through the Zotero Connector, wake-on-demand via systemd,
+the browser, project shelves with hardlinks, `contents.md`, search, removal,
 export, and the terminal-only acquisition path (arXiv, Crossref, OpenAlex).
 
-Not built yet: highlight harvesting from Okular, first-page thumbnails in the
-picker, full-text fuzzy search, clipboard actions, `remove`/`forget`, and
-systemd socket activation so `serve` wakes on demand instead of running.
+Not built: harvesting Okular highlights back into the inbox. Okular stores
+highlights as page geometry rather than text, so recovering what was
+highlighted means intersecting those regions with the PDF's word positions —
+real work, deliberately left for later.
 
 ## License
 

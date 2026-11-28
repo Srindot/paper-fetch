@@ -16,14 +16,14 @@ import (
 // cmdReindex rebuilds the cache from the filesystem. The fact that this is
 // possible at all is what lets the index be deleted without consequence.
 func cmdReindex(args []string) error {
-	ix := index.New()
-	n, err := ix.Rebuild()
+	if err := index.Refresh(); err != nil {
+		return err
+	}
+	ix, err := index.Load()
 	if err != nil {
 		return err
 	}
-	if err := ix.Save(); err != nil {
-		return err
-	}
+	n := len(ix.Entries)
 	fmt.Printf("%s %s\n", ok(gCheck()), secondary(fmt.Sprintf("indexed %d paper(s) from %s", n, shortenPath(library.Root()))))
 	return nil
 }
@@ -74,7 +74,7 @@ func cmdDoctor(args []string) error {
 			ix.Entries[id] = e
 		}
 	}
-	_ = ix.Save()
+	_ = index.Refresh()
 
 	fmt.Println()
 	if lowConf+missing+stale == 0 {
@@ -157,23 +157,16 @@ func cmdTag(args []string) error {
 		p.Tags = without(p.Tags, remove)
 	}
 
-	// SaveInfo refuses to overwrite, so an intentional edit replaces the file.
-	if err := os.Remove(filepath.Join(dir, paper.InfoFile)); err != nil {
-		return err
-	}
-	if err := paper.SaveInfo(dir, p); err != nil {
+	// Edit the tags line in place. The old approach deleted info.yaml and wrote
+	// a fresh one, so a failed write lost the record outright — and it is
+	// hardlinked into every project, so that was every copy at once.
+	if err := paper.SetTags(dir, p.Tags); err != nil {
 		return err
 	}
 
 	fmt.Printf("%s %s\n", bold(p.Title), tagged("#"+strings.Join(p.Tags, " #")))
 
-	if ix, err := index.Load(); err == nil {
-		pr, _ := paper.LoadProvenance(dir)
-		if e, ok := ix.Get(p.ID); ok {
-			ix.Upsert(index.EntryFor(p, pr, e.LibraryPath))
-			_ = ix.Save()
-		}
-	}
+	_ = index.Refresh()
 	return nil
 }
 
@@ -211,6 +204,7 @@ func cmdContents(args []string) error {
 	if len(args) > 0 {
 		dir = args[0]
 	}
+	dir = contentsDir(dir)
 	n, err := contents.Update(dir)
 	if err != nil {
 		return err

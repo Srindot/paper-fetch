@@ -3,11 +3,14 @@ package cli
 import (
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -21,26 +24,56 @@ import (
 func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	banners := fs.Bool("banner", true, "print the header on start")
+	idle := fs.Duration("idle", 0, "exit after this long without a request (0: never)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	ln, err := connector.Listen()
+	// Under systemd socket activation the port is already open and handed to
+	// us as fd 3: systemd holds it while we are not running and starts us on
+	// the first connection. That is what lets the connector sleep between
+	// captures instead of staying resident.
+	ln, activated, err := activatedListener()
 	if err != nil {
 		return err
 	}
+	if !activated {
+		if ln, err = connector.Listen(); err != nil {
+			return err
+		}
+	} else if *idle == 0 {
+		*idle = 5 * time.Minute
+	}
 	defer ln.Close()
 
+	var last atomic.Int64
+	last.Store(time.Now().UnixNano())
+
 	srv := &connector.Server{
-		Staging: filepath.Join(os.TempDir(), "fetchpaper-staging"),
-		Targets: projectTargets,
-		Tags:    knownTags,
-		File:    fileCapture,
-		Emit:    render,
+		Staging:  filepath.Join(os.TempDir(), "fetchpaper-staging"),
+		Targets:  projectTargets,
+		Tags:     knownTags,
+		File:     fileCapture,
+		Emit:     render,
+		Activity: func() { last.Store(time.Now().UnixNano()) },
 	}
 
 	if *banners && !quiet {
 		banner(ln.Addr().String())
+		if activated {
+			fmt.Printf("%s%s\n\n", gutter, dim(fmt.Sprintf("woken by systemd · sleeps after %s idle", *idle)))
+		}
+	}
+
+	if *idle > 0 {
+		go func() {
+			for range time.Tick(15 * time.Second) {
+				if time.Since(time.Unix(0, last.Load())) > *idle {
+					ln.Close()
+					return
+				}
+			}
+		}()
 	}
 
 	// Leave the terminal as we found it on ctrl-c.
@@ -57,6 +90,21 @@ func cmdServe(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// activatedListener returns the socket systemd passed us, if it did.
+func activatedListener() (net.Listener, bool, error) {
+	if os.Getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) {
+		return nil, false, nil
+	}
+	if n, _ := strconv.Atoi(os.Getenv("LISTEN_FDS")); n < 1 {
+		return nil, false, nil
+	}
+	ln, err := net.FileListener(os.NewFile(3, "fetchpaper.socket"))
+	if err != nil {
+		return nil, false, fmt.Errorf("systemd passed a socket we cannot use: %w", err)
+	}
+	return ln, true, nil
 }
 
 // ── the interface ───────────────────────────────────────────────────────────
@@ -183,7 +231,7 @@ func projectTargets() []connector.Target {
 	var dirs []string
 	for _, e := range ix.Entries {
 		for _, u := range e.UsedIn {
-			d := filepath.Dir(u)
+			d := projectOf(u)
 			if d == "" || d == "." || seen[d] {
 				continue
 			}

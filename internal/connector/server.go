@@ -96,6 +96,10 @@ type Server struct {
 	// SessionTTL bounds how long a save may remain incomplete.
 	SessionTTL time.Duration
 
+	// Activity is called on every request, so a socket-activated server can
+	// tell when it has been idle long enough to exit. Optional.
+	Activity func()
+
 	sessions *sessionStore
 }
 
@@ -129,7 +133,14 @@ func (s *Server) Handler() (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/connector/", s.route)
-	return guard(mux), nil
+	h := guard(mux)
+	if s.Activity == nil {
+		return h, nil
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.Activity()
+		h.ServeHTTP(w, r)
+	}), nil
 }
 
 // Serve listens until the context's listener is closed.

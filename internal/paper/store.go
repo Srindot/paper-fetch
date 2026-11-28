@@ -1,6 +1,7 @@
 package paper
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -91,4 +92,83 @@ func SaveProvenance(dir string, pr *Provenance) error {
 func IsPaperDir(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, InfoFile))
 	return err == nil
+}
+
+// UpdateInfo makes a deliberate change to an existing record.
+//
+// It edits the YAML node tree rather than re-marshalling the struct, so
+// comments, key order, and fields this tool does not know about all survive —
+// that is what "hand edits are sacred" has to mean for a file the tool does
+// change. The result is written in place rather than by rename, because the
+// file is hardlinked into every project that cites the paper and a rename
+// would quietly split it into separate copies.
+func UpdateInfo(dir string, edit func(m *yaml.Node) error) error {
+	path := filepath.Join(dir, InfoFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return fmt.Errorf("%s: not a mapping", path)
+	}
+	if err := edit(doc.Content[0]); err != nil {
+		return err
+	}
+
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(4)
+	if err := enc.Encode(&doc); err != nil {
+		return err
+	}
+	enc.Close()
+
+	// Prove the new text reads back before the original is touched.
+	var check Paper
+	if err := yaml.Unmarshal(buf.Bytes(), &check); err != nil {
+		return fmt.Errorf("refusing to write an unreadable record: %w", err)
+	}
+
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(buf.Bytes()); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// SetTags replaces a record's tags, leaving every other line as it was.
+func SetTags(dir string, tags []string) error {
+	return UpdateInfo(dir, func(m *yaml.Node) error {
+		seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		for _, t := range tags {
+			seq.Content = append(seq.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: t})
+		}
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == "tags" {
+				if len(tags) == 0 {
+					m.Content = append(m.Content[:i], m.Content[i+2:]...)
+				} else {
+					m.Content[i+1] = seq
+				}
+				return nil
+			}
+		}
+		if len(tags) > 0 {
+			m.Content = append(m.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tags"}, seq)
+		}
+		return nil
+	})
 }

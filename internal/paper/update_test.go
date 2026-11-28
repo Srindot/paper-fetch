@@ -1,0 +1,98 @@
+package paper
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const handEdited = `# Bibliographic record. Yours to edit.
+id: doi:10.1/x
+type: article-journal
+title: A paper   # I fixed the capitalisation
+authors:
+    - given: Ada
+      family: Lovelace
+my_reading_status: halfway
+tags:
+    - old
+`
+
+func writeInfo(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, InfoFile), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestSetTagsPreservesHandEdits(t *testing.T) {
+	dir := writeInfo(t, handEdited)
+	if err := SetTags(dir, []string{"vision", "control"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, InfoFile))
+	s := string(got)
+	for _, want := range []string{
+		"# Bibliographic record. Yours to edit.",
+		"# I fixed the capitalisation",
+		"my_reading_status: halfway",
+		"- vision",
+		"- control",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("lost %q:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "- old") {
+		t.Errorf("old tag survived:\n%s", s)
+	}
+}
+
+func TestSetTagsKeepsHardlinks(t *testing.T) {
+	dir := writeInfo(t, handEdited)
+	project := t.TempDir()
+	link := filepath.Join(project, InfoFile)
+	if err := os.Link(filepath.Join(dir, InfoFile), link); err != nil {
+		t.Skip("filesystem without hardlinks")
+	}
+	if err := SetTags(dir, []string{"shared"}); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := os.Stat(filepath.Join(dir, InfoFile))
+	b, _ := os.Stat(link)
+	if !os.SameFile(a, b) {
+		t.Fatal("the edit split the hardlink: the project now holds a stale copy")
+	}
+	got, _ := os.ReadFile(link)
+	if !strings.Contains(string(got), "- shared") {
+		t.Errorf("project copy did not see the change:\n%s", got)
+	}
+}
+
+func TestSetTagsAddsTheKeyWhenMissing(t *testing.T) {
+	dir := writeInfo(t, "id: x\ntitle: T\n")
+	if err := SetTags(dir, []string{"new"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := LoadInfo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Tags) != 1 || p.Tags[0] != "new" {
+		t.Errorf("tags = %v", p.Tags)
+	}
+}
+
+func TestSetTagsRemovesTheKeyWhenEmpty(t *testing.T) {
+	dir := writeInfo(t, handEdited)
+	if err := SetTags(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, InfoFile))
+	if strings.Contains(string(got), "tags:") {
+		t.Errorf("empty tags left a key behind:\n%s", got)
+	}
+}

@@ -1,6 +1,6 @@
 # Connector architecture
 
-Status: design, not yet built. Supersedes the hand-written resolver strategy in
+Status: built and in use. Supersedes the hand-written resolver strategy in
 ARCHITECTURE.md §7.
 
 ## Why
@@ -204,7 +204,7 @@ extractor version in the README and have `doctor` report the installed one.
 successes, and that is most of why the tool stopped being used. Every
 unimplemented method returns a named error naming the method.
 
-## Stages
+## Stages — all done
 
 1. `ping` + `getSelectedCollection` + version header — the extractor shows us
    as available, and its destination picker lists real project directories

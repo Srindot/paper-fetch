@@ -3,49 +3,46 @@ package cli
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/srindot/paper-fetch/internal/index"
 	"github.com/srindot/paper-fetch/internal/paper"
 	"golang.org/x/term"
 )
 
-// The inbox browser.
+// The browser: everything you own, laid out the way a file manager does it.
 //
-// Nothing here paints a background colour. Every cell keeps whatever the
-// terminal is showing, so a transparent or blurred terminal stays that way.
-// The cursor is a left bar and added weight rather than a highlight block, for
-// the same reason.
+//	root ─┬─ inbox ───── papers
+//	      └─ projects ── a project ── papers
+//
+// Three panes show what contains you, what you are in, and what is under the
+// cursor. The only backgrounds ever painted are the cursor bars and the status
+// bar; everything else lets the terminal show through.
 
 const (
 	altScreenOn  = "\x1b[?1049h"
 	altScreenOff = "\x1b[?1049l"
 	cursorHide   = "\x1b[?25l"
 	cursorShow   = "\x1b[?25h"
-	clearLine    = "\x1b[K"
-	homeCursor   = "\x1b[H"
-	clearBelow   = "\x1b[J"
+	syncBegin    = "\x1b[?2026h" // the terminal holds the frame until syncEnd,
+	syncEnd      = "\x1b[?2026l" // so a redraw never shows half-painted
+	clearScreen  = "\x1b[2J"
 )
 
 type item struct {
 	e index.Entry
 	p *paper.Paper
 
-	meta string // title, authors, journal, tags — always searchable
+	meta string // title, authors, journal, tags: always searchable
 	body string // abstract and full text, filled in the background
-	deep bool
 }
 
-// Where you are. Navigation is a tree, drawn as three columns the way a file
-// manager does it: what contains you, what you are in, and what is under the
-// cursor.
-//
-//	root ─┬─ inbox ───── papers
-//	      └─ projects ── a project ── papers
 type pane int
 
 const (
@@ -55,11 +52,22 @@ const (
 	paneProject
 )
 
-// project is one directory that holds papers.
+var rootNames = []string{"inbox", "projects"}
+
 type project struct {
 	dir   string
 	count int
 }
+
+type sortMode int
+
+const (
+	sortNewest sortMode = iota
+	sortTitle
+	sortYear
+)
+
+var sortNames = []string{"newest", "title", "year"}
 
 type browser struct {
 	mu sync.RWMutex
@@ -68,37 +76,49 @@ type browser struct {
 	shown []int
 
 	loc      pane
-	rootCur  int // 0 inbox, 1 projects
+	rootCur  int
 	cwd      string
 	projects []project
 	scope    string // the project we are inside
 
-	query   string
-	typing  bool
-	cursor  int
-	offset  int
-	w, h    int
-	status  string
-	loaded  int
-	quit    bool
-	confirm string // a pending destructive action
+	query  string
+	typing bool
+	sort   sortMode
+
+	cursor, offset int
+	w, h           int
+
+	status    string
+	statusBad bool
+	confirm   string
+	onConfirm func()
+	help      bool
+	quit      bool
+
+	loaded int
+	gen    int // bumped on reload, so a stale indexer stops
+	dirty  atomic.Bool
+
+	graphics  bool
+	hidePage  bool // p: give the preview's height to text instead
+	thumbs    *thumbs
+	lastImage string
+	forceFull bool
+	raw       *term.State
 }
 
-// cmdBrowse opens the inbox. With no arguments at all, this is what
-// `fetchpaper` does: the inbox is the thing you want to look at.
+// cmdBrowse opens the browser. With no arguments at all this is what
+// `fetchpaper` does, because looking at what you have is the commonest reason
+// to run it.
 func cmdBrowse(args []string) error {
 	ix, err := index.Load()
 	if err != nil {
 		return err
 	}
-	if len(ix.Entries) == 0 {
-		fmt.Printf("%s  %s\n", secondary("The inbox is empty."),
-			dim("start fetchpaper serve and save something from your browser"))
-		return nil
-	}
 
 	b := &browser{}
-	b.cwd, _ = os.Getwd()
+	cwd, _ := os.Getwd()
+	b.cwd = projectRoot(cwd)
 	for _, e := range ix.Entries {
 		it := &item{e: e}
 		it.meta = strings.ToLower(strings.Join([]string{
@@ -110,6 +130,7 @@ func cmdBrowse(args []string) error {
 	b.buildProjects()
 	if q := strings.Join(args, " "); q != "" {
 		b.query = q
+		b.loc = paneInbox
 	}
 	b.refilter()
 
@@ -117,21 +138,114 @@ func cmdBrowse(args []string) error {
 		return b.printPlain()
 	}
 
+	b.graphics = graphicsOK()
+	if b.graphics {
+		b.thumbs = newThumbs(func() { b.dirty.Store(true) })
+	}
 	go b.loadBodies()
 	return b.run()
 }
 
-// loadBodies reads abstracts and extracted text in the background, so the
-// browser is usable immediately and gets deeper as it goes. A paper's full
-// text is the thing worth searching and the thing too slow to load up front.
+func (b *browser) run() error {
+	fd := int(os.Stdin.Fd())
+	old, err := term.MakeRaw(fd)
+	if err != nil {
+		return err
+	}
+	b.raw = old
+	defer func() { term.Restore(fd, b.raw) }()
+
+	os.Stdout.WriteString(altScreenOn + cursorHide)
+	defer os.Stdout.WriteString(kittyClear() + cursorShow + altScreenOff)
+
+	return b.loop()
+}
+
+// render draws one frame. The whole frame is built in memory and written in a
+// single synchronized update.
+func (b *browser) render(full bool) {
+	b.size()
+	if b.forceFull {
+		full, b.forceFull = true, false
+	}
+
+	c := newCanvas(b.w, b.h)
+	img := b.draw(c)
+
+	var sb strings.Builder
+	sb.WriteString(syncBegin)
+	if full {
+		sb.WriteString(clearScreen)
+		sb.WriteString(kittyClear())
+		b.lastImage = ""
+	}
+	sb.WriteString(c.String())
+
+	key := ""
+	if img != nil {
+		key = fmt.Sprintf("%s|%d|%d|%d", img.path, img.row, img.col, img.rows)
+	}
+	if key != b.lastImage {
+		if b.lastImage != "" {
+			sb.WriteString(kittyClear())
+		}
+		if img != nil {
+			sb.WriteString(kittyPlace(img.path, img.row, img.col, img.rows))
+		}
+		b.lastImage = key
+	}
+	sb.WriteString(syncEnd)
+	os.Stdout.WriteString(sb.String())
+}
+
+func (b *browser) takeDirty() bool { return b.dirty.Swap(false) }
+
+// suspend hands the terminal to another program — an editor — and takes it
+// back afterwards.
+func (b *browser) suspend(fn func() error) error {
+	fd := int(os.Stdin.Fd())
+	os.Stdout.WriteString(kittyClear() + cursorShow + altScreenOff)
+	term.Restore(fd, b.raw)
+
+	err := fn()
+
+	if st, rerr := term.MakeRaw(fd); rerr == nil {
+		b.raw = st
+	}
+	os.Stdout.WriteString(altScreenOn + cursorHide)
+	b.forceFull = true
+	return err
+}
+
+// editFile opens a file in $VISUAL or $EDITOR, which may carry arguments.
+func (b *browser) editFile(path string) error {
+	ed := os.Getenv("VISUAL")
+	if ed == "" {
+		ed = os.Getenv("EDITOR")
+	}
+	if ed == "" {
+		ed = "vi"
+	}
+	argv := strings.Fields(ed)
+	return b.suspend(func() error {
+		cmd := exec.Command(argv[0], append(argv[1:], path)...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		return cmd.Run()
+	})
+}
+
+// loadBodies reads abstracts and full text in the background, so the browser
+// is usable immediately and gets deeper as it goes.
 func (b *browser) loadBodies() {
 	const cap = 96 << 10
-	for _, it := range b.all {
+	b.mu.RLock()
+	items := append([]*item{}, b.all...)
+	gen := b.gen
+	b.mu.RUnlock()
+	for _, it := range items {
 		var sb strings.Builder
-		if p, err := paper.LoadInfo(it.e.LibraryPath); err == nil {
-			b.mu.Lock()
-			it.p = p
-			b.mu.Unlock()
+		p, _ := paper.LoadInfo(it.e.LibraryPath)
+		if p != nil {
 			sb.WriteString(strings.ToLower(p.Abstract))
 			sb.WriteString(" ")
 		}
@@ -139,20 +253,27 @@ func (b *browser) loadBodies() {
 			if len(f) > cap {
 				f = f[:cap]
 			}
-			sb.Write([]byte(strings.ToLower(string(f))))
+			sb.WriteString(strings.ToLower(string(f)))
 		}
 		b.mu.Lock()
+		if b.gen != gen {
+			b.mu.Unlock()
+			return // a reload replaced these items; its own indexer takes over
+		}
+		if p != nil && it.p == nil {
+			it.p = p
+		}
 		it.body = sb.String()
-		it.deep = true
 		b.loaded++
 		b.mu.Unlock()
+		b.dirty.Store(true)
 	}
 }
 
 // ── querying ────────────────────────────────────────────────────────────────
 
-// query terms are fuzzy-matched against the corpus, except for field filters,
-// which are exact: tag:vision, author:ho, year:>2020, type:report.
+// Query terms are fuzzy, except field filters, which are exact:
+// tag:vision  author:ho  year:>2020  type:report
 type filters struct {
 	free   []string
 	tag    []string
@@ -166,21 +287,21 @@ func parseQuery(q string) filters {
 	var f filters
 	for _, tok := range strings.Fields(q) {
 		k, v, ok := strings.Cut(tok, ":")
-		if !ok {
+		if !ok || v == "" {
 			f.free = append(f.free, tok)
 			continue
 		}
 		v = strings.ToLower(v)
 		switch strings.ToLower(k) {
-		case "tag", "#":
+		case "tag", "t", "#":
 			f.tag = append(f.tag, v)
-		case "author", "by":
+		case "author", "by", "a":
 			f.author = append(f.author, v)
 		case "type":
 			f.typ = append(f.typ, v)
-		case "year":
+		case "year", "y":
 			op := byte('=')
-			if len(v) > 0 && (v[0] == '>' || v[0] == '<') {
+			if v[0] == '>' || v[0] == '<' {
 				op, v = v[0], v[1:]
 			}
 			if n, err := strconv.Atoi(v); err == nil {
@@ -195,7 +316,6 @@ func parseQuery(q string) filters {
 
 func (f filters) match(it *item) (int, bool) {
 	e := it.e
-
 	for _, want := range f.tag {
 		hit := false
 		for _, t := range e.Tags {
@@ -237,14 +357,9 @@ func (f filters) match(it *item) (int, bool) {
 		}
 	}
 
-	if len(f.free) == 0 {
-		return 1, true
-	}
-
 	total := 0
 	for _, term := range f.free {
-		// Metadata is worth far more than body text: a title hit is what you
-		// meant, a word buried on page nine usually is not.
+		// A title hit is what you meant; a word on page nine usually is not.
 		if s, ok := fuzzyScore(it.meta, term); ok {
 			total += s * 4
 			continue
@@ -258,14 +373,13 @@ func (f filters) match(it *item) (int, bool) {
 	return total, true
 }
 
-// buildProjects collects every directory holding at least one paper, most
-// populated first. Derived from what is filed rather than configured, so it is
-// always true and never needs maintaining.
+// buildProjects collects every directory holding a paper. The one you
+// launched from comes first, because it is the one you most likely want.
 func (b *browser) buildProjects() {
 	counts := map[string]int{}
 	for _, it := range b.all {
 		for _, u := range it.e.UsedIn {
-			counts[filepath.Dir(u)]++
+			counts[projectOf(u)]++
 		}
 	}
 	b.projects = b.projects[:0]
@@ -275,8 +389,6 @@ func (b *browser) buildProjects() {
 		}
 		b.projects = append(b.projects, project{dir, n})
 	}
-	// The directory you launched from comes first: it is the one you are most
-	// likely to want, and hunting for it in a sorted list is work.
 	sort.Slice(b.projects, func(i, j int) bool {
 		ci, cj := b.projects[i].dir == b.cwd, b.projects[j].dir == b.cwd
 		if ci != cj {
@@ -289,26 +401,14 @@ func (b *browser) buildProjects() {
 	})
 }
 
-// inScope reports whether a paper is filed under dir.
 func inScope(it *item, dir string) bool {
-	if dir == "" {
-		return false
-	}
 	for _, u := range it.e.UsedIn {
-		if filepath.Dir(u) == dir {
+		if projectOf(u) == dir {
 			return true
 		}
 	}
 	return false
 }
-
-// listingProjects is true when the middle column holds directories.
-func (b *browser) listingProjects() bool { return b.loc == paneProjects }
-
-// listingRoots is true at the top of the tree.
-func (b *browser) listingRoots() bool { return b.loc == paneRoot }
-
-var rootNames = []string{"inbox", "projects"}
 
 func (b *browser) rowCount() int {
 	switch b.loc {
@@ -336,24 +436,41 @@ func (b *browser) refilter() {
 	}
 	b.mu.RUnlock()
 
+	ranked := len(f.free) > 0
 	sort.SliceStable(hits, func(i, j int) bool {
-		if hits[i].score != hits[j].score {
+		a, c := b.all[hits[i].idx].e, b.all[hits[j].idx].e
+		if ranked && hits[i].score != hits[j].score {
 			return hits[i].score > hits[j].score
 		}
-		return b.all[hits[i].idx].e.Title < b.all[hits[j].idx].e.Title
+		switch b.sort {
+		case sortTitle:
+			return strings.ToLower(a.Title) < strings.ToLower(c.Title)
+		case sortYear:
+			if a.Year != c.Year {
+				return a.Year > c.Year
+			}
+			return strings.ToLower(a.Title) < strings.ToLower(c.Title)
+		}
+		if !a.AddedAt.Equal(c.AddedAt) {
+			return a.AddedAt.After(c.AddedAt)
+		}
+		return strings.ToLower(a.Title) < strings.ToLower(c.Title)
 	})
 
 	b.shown = b.shown[:0]
 	for _, h := range hits {
 		b.shown = append(b.shown, h.idx)
 	}
-	if b.cursor >= b.rowCount() {
-		b.cursor = b.rowCount() - 1
+	b.clampCursor()
+}
+
+func (b *browser) clampCursor() {
+	if n := b.rowCount(); b.cursor >= n {
+		b.cursor = n - 1
 	}
 	if b.cursor < 0 {
 		b.cursor = 0
 	}
-	b.offset = 0
 }
 
 func (b *browser) current() *item {
@@ -366,11 +483,10 @@ func (b *browser) current() *item {
 	return b.all[b.shown[b.cursor]]
 }
 
-// papersIn lists the papers filed under a directory, for the preview column.
 func (b *browser) papersIn(dir string) []*item {
-	var out []*item
 	b.mu.RLock()
 	defer b.mu.RUnlock()
+	var out []*item
 	for _, it := range b.all {
 		if inScope(it, dir) {
 			out = append(out, it)
@@ -379,12 +495,18 @@ func (b *browser) papersIn(dir string) []*item {
 	return out
 }
 
-// projectsOf names the projects a paper is filed in, shortened for display.
+func (b *browser) allItems() []*item {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return append([]*item{}, b.all...)
+}
+
+// projectsOf names the projects a paper is filed in.
 func projectsOf(it *item) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, u := range it.e.UsedIn {
-		d := filepath.Base(filepath.Dir(u))
+		d := filepath.Base(projectOf(u))
 		if d != "" && d != "." && !seen[d] {
 			seen[d] = true
 			out = append(out, d)
@@ -393,65 +515,69 @@ func projectsOf(it *item) []string {
 	return out
 }
 
-// ── the loop ────────────────────────────────────────────────────────────────
-
-func (b *browser) run() error {
-	fd := int(os.Stdin.Fd())
-	old, err := term.MakeRaw(fd)
-	if err != nil {
-		return err
+func (b *browser) paperFor(it *item) (*paper.Paper, error) {
+	b.mu.RLock()
+	p := it.p
+	b.mu.RUnlock()
+	if p != nil {
+		return p, nil
 	}
-	defer term.Restore(fd, old)
-
-	fmt.Print(altScreenOn + cursorHide)
-	defer fmt.Print(cursorShow + altScreenOff)
-
-	buf := make([]byte, 32)
-	for !b.quit {
-		b.size()
-		b.draw()
-
-		n, err := os.Stdin.Read(buf)
-		if err != nil || n == 0 {
-			break
-		}
-		b.keys(buf[:n])
+	p, err := paper.LoadInfo(it.e.LibraryPath)
+	if err == nil {
+		b.mu.Lock()
+		it.p = p
+		b.mu.Unlock()
 	}
-	return nil
+	return p, err
 }
 
 func (b *browser) size() {
 	w, h, err := term.GetSize(int(os.Stdout.Fd()))
-	if err != nil || w < 50 {
+	if err != nil || w < 40 {
 		w = 80
 	}
-	if err != nil || h < 12 {
+	if err != nil || h < 10 {
 		h = 24
 	}
-	// No cap. A file manager that uses a third of a wide terminal looks like
-	// text someone spilled on the wallpaper rather than an application.
 	b.w, b.h = w, h
 }
 
-// listRows is the height inside the frame: the terminal less the top border,
-// the bottom border, and a line of breathing room at each end.
+// listRows is the pane height: the terminal less the header and status bars.
 func (b *browser) listRows() int {
-	n := b.h - 4
-	if n < 3 {
-		n = 3
+	if n := b.h - 2; n > 3 {
+		return n
 	}
-	return n
+	return 3
 }
 
-// scroll keeps the cursor inside the visible window.
 func (b *browser) scroll(rows int) {
-	if b.cursor < b.offset {
-		b.offset = b.cursor
+	// Keep a little context above and below the cursor, as yazi does.
+	margin := 2
+	if rows < 8 {
+		margin = 0
 	}
-	if b.cursor >= b.offset+rows {
-		b.offset = b.cursor - rows + 1
+	if b.cursor < b.offset+margin {
+		b.offset = b.cursor - margin
+	}
+	if b.cursor >= b.offset+rows-margin {
+		b.offset = b.cursor - rows + margin + 1
+	}
+	if max := b.rowCount() - rows; b.offset > max {
+		b.offset = max
 	}
 	if b.offset < 0 {
 		b.offset = 0
 	}
+}
+
+// printPlain is the fallback when either end is redirected.
+func (b *browser) printPlain() error {
+	for _, i := range b.shown {
+		e := b.all[i].e
+		fmt.Println(e.Title)
+		if e.Authors != "" {
+			fmt.Println("  " + e.Authors)
+		}
+	}
+	return nil
 }

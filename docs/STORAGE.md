@@ -1,6 +1,6 @@
 # The life of a paper
 
-Status: design, not yet built. Companion to CONNECTOR.md, which covers how a
+Status: built. Remaining gap: Okular highlight harvesting (see below). Companion to CONNECTOR.md, which covers how a
 paper arrives. This covers everything after.
 
 Supersedes the three-place model (inbox / library / project) in ARCHITECTURE.md
@@ -36,13 +36,21 @@ Supersedes the three-place model (inbox / library / project) in ARCHITECTURE.md
       thumb.png          first page, cached for the picker
       provenance.yaml    where all of the above came from, incl. raw Zotero JSON
 
-**A project** — wherever you work, e.g. `~/thesis/ch3/lit_survey/`:
+**A project** — wherever you work. Papers live on the project's shelf,
+`literature_survey/`, so they never scatter among its chapters and source:
 
-    contents.md          every paper here, grouped by tag
-    Kuchel_1929_Autogenous_welding_in_airplane_construction/
-      paper.pdf          hardlink into the inbox
-      fulltext.md        hardlink into the inbox
-      notes.md           your writing — a real file, local to this project
+    ~/thesis/ch3/literature_survey/
+      contents.md          every paper here, grouped by tag
+      Kuchel_1929_Autogenous_welding_in_airplane_construction/
+        paper.pdf          ┐
+        fulltext.md        │ hardlinks into the inbox: one inode,
+        info.yaml          │ a name here and a name in the inbox
+        ref.bib            ┘
+        notes.md           your writing — a real file, local to this project
+        provenance.yaml    this copy's own history
+
+Standing anywhere inside a project — its root, its shelf, or one paper's
+directory — means that project.
 
 **A note on the name.** "Inbox" normally means a staging pile you empty. Here
 it means the opposite: the complete, permanent collection of everything you
@@ -212,21 +220,29 @@ The index is one file listing every paper. Two processes that read it, each
 add an entry, and each write it back will lose one of the two: the paper is on
 disk and missing from search until the next `reindex`.
 
-This is rare today and becomes likely under socket activation, where a browser
-capture and a terminal command really are separate processes that can overlap.
-Take a lock file before any index write.
+This became likely under socket activation, where a browser capture and a
+terminal command really are separate processes. Every index write now takes an
+advisory lock beside the index and rebuilds from disk, and saves go through a
+temporary file and a rename, so a reader never sees half an index. A corrupt
+index is rebuilt rather than loaded as empty, which used to let the next save
+erase it.
 
-## Carried-over defects
+## Carried-over defects — fixed
 
-Two bugs from the earlier code review survive the redesign and must be fixed
-rather than inherited:
+Two bugs from the earlier code review survived the redesign. Both are fixed:
 
 - **Tags diverge.** They are stored both in `info.yaml` and in the index, which
   can disagree, and filing a paper into a second project can destroy the tags
   the first project set. This matters more now: tags arrive from the browser
   and are the primary organising axis.
-- **`fetchpaper tag` deletes `info.yaml` before writing its replacement.** A
-  failed write loses the file — and in this design that is the only copy.
+- **`fetchpaper tag` deleted `info.yaml` before writing its replacement.** A
+  failed write lost the file — and in this design that is the only copy.
+
+The fix for both is the same: `info.yaml` is hardlinked into every project, so
+there is one record rather than copies that can diverge, and it is edited with
+`paper.UpdateInfo`, which changes the YAML node tree — comments, key order and
+unknown fields survive — and writes in place, because a rename would split the
+hardlink.
 
 The other five were in the picker, which this design deletes.
 

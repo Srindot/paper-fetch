@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/srindot/paper-fetch/internal/bib"
@@ -76,28 +77,28 @@ func storeInInbox(p *paper.Paper, pdfPath, metadataFrom, sourceURL string) (stri
 // One copy on disk, but a real directory entry — so git, cp, tar and rsync all
 // carry the content, and annotations made anywhere are seen everywhere.
 func linkIntoProject(src, project string, p *paper.Paper, note string) (string, error) {
-	dst := filepath.Join(project, p.DirName())
+	project = projectRoot(project)
+	shelf := shelfOf(project)
+	dst := filepath.Join(shelf, p.DirName())
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return "", err
 	}
 
-	for _, name := range []string{paper.PDFFile, paper.FulltextFile} {
+	// Everything that describes the paper is shared: one inode, a name in the
+	// inbox and a name in each project. Edit the record or retag the paper
+	// anywhere and every project sees it, because there is only one of it.
+	// notes.md and provenance.yaml are the project's own.
+	for _, name := range []string{paper.PDFFile, paper.FulltextFile, paper.InfoFile, paper.BibFile} {
 		from := filepath.Join(src, name)
+		to := filepath.Join(dst, name)
 		if _, err := os.Stat(from); err != nil {
 			continue
 		}
-		if err := hardlink(from, filepath.Join(dst, name)); err != nil {
+		if fi, err := os.Stat(to); err == nil && !sameFile(from, fi) && name != paper.PDFFile && name != paper.FulltextFile {
+			continue // a project copy filed before records were shared: leave it
+		}
+		if err := hardlink(from, to); err != nil {
 			return "", err
-		}
-	}
-	for _, name := range []string{paper.InfoFile, paper.BibFile} {
-		from := filepath.Join(src, name)
-		to := filepath.Join(dst, name)
-		if _, err := os.Stat(to); err == nil {
-			continue // never clobber what is already in a project
-		}
-		if _, err := os.Stat(from); err == nil {
-			_ = copyFile(from, to)
 		}
 	}
 
@@ -114,24 +115,30 @@ func linkIntoProject(src, project string, p *paper.Paper, note string) (string, 
 
 	// The note typed in the browser is why you saved the paper, written at the
 	// one moment you still remember it.
+	// notes.md is always there to write in. A note typed in the browser goes
+	// in first: it is why you saved the paper, written at the one moment you
+	// still remembered.
 	notes := filepath.Join(dst, paper.NotesFile)
-	if _, err := os.Stat(notes); err != nil && note != "" {
-		_ = os.WriteFile(notes, []byte("# "+p.Title+"\n\n"+note+"\n"), 0o644)
+	if _, err := os.Stat(notes); err != nil {
+		body := "# " + p.Title + "\n\n"
+		if note != "" {
+			body += note + "\n"
+		}
+		_ = os.WriteFile(notes, []byte(body), 0o644)
 	}
 
-	recordUse(src, project)
-	_, _ = contents.Update(project)
+	recordUse(src, dst)
+	_, _ = contents.Update(shelf)
 	return dst, nil
 }
 
-// recordUse notes in the inbox copy which projects hold this paper, so the
-// inbox always knows where its papers are attached.
-func recordUse(inboxDir, project string) {
+// recordUse notes in the inbox copy which project copies exist, so the inbox
+// always knows where its papers are attached.
+func recordUse(inboxDir, target string) {
 	pr, err := paper.LoadProvenance(inboxDir)
 	if err != nil || pr == nil {
 		return
 	}
-	target := filepath.Join(project, filepath.Base(inboxDir))
 	for _, u := range pr.UsedIn {
 		if u == target {
 			return
@@ -144,13 +151,12 @@ func recordUse(inboxDir, project string) {
 // refreshIndex rebuilds the cache from the filesystem. The index is never the
 // truth, so rebuilding is always safe and always correct.
 func refreshIndex() {
-	ix, err := index.Load()
-	if err != nil {
-		return
-	}
-	if _, err := ix.Rebuild(); err == nil {
-		_ = ix.Save()
-	}
+	_ = index.Refresh()
+}
+
+func sameFile(path string, fi os.FileInfo) bool {
+	other, err := os.Stat(path)
+	return err == nil && os.SameFile(other, fi)
 }
 
 // hardlink links, falling back to a copy across filesystems.
@@ -192,4 +198,44 @@ func movePDF(from, to string) error {
 		return err
 	}
 	return nil
+}
+
+// removeFromProject takes one project's copy of a paper away. The inbox copy
+// is untouched, and so is every other project.
+func removeFromProject(inboxDir, copyDir string) error {
+	shelf, name := filepath.Dir(copyDir), filepath.Base(copyDir)
+	if err := os.RemoveAll(copyDir); err != nil {
+		return err
+	}
+	if inboxDir != "" {
+		if pr, err := paper.LoadProvenance(inboxDir); err == nil && pr != nil {
+			kept := pr.UsedIn[:0]
+			for _, u := range pr.UsedIn {
+				if u != copyDir {
+					kept = append(kept, u)
+				}
+			}
+			pr.UsedIn = kept
+			_ = paper.SaveProvenance(inboxDir, pr)
+		}
+	}
+	_, _ = contents.Remove(shelf, name)
+	refreshIndex()
+	return nil
+}
+
+// notesWritten counts the lines of notes.md that are yours rather than the
+// heading the tool seeded it with, so a removal can say what it would lose.
+func notesWritten(copyDir string) int {
+	raw, err := os.ReadFile(filepath.Join(copyDir, paper.NotesFile))
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for i, l := range strings.Split(string(raw), "\n") {
+		if t := strings.TrimSpace(l); t != "" && !(i == 0 && strings.HasPrefix(t, "# ")) {
+			n++
+		}
+	}
+	return n
 }

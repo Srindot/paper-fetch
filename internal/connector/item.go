@@ -84,7 +84,10 @@ var zoteroToCSL = map[string]string{
 }
 
 var yearRe = regexp.MustCompile(`\b(1[5-9]\d{2}|20\d{2}|21\d{2})\b`)
-var arxivRe = regexp.MustCompile(`(?i)arxiv[:/ ]\s*(\d{4}\.\d{4,5})`)
+
+// arxivRe finds an arXiv id however it is written: arXiv:2408.07712,
+// arxiv.org/abs/2408.07712, or arXiv's own DOI, 10.48550/arXiv.2408.07712.
+var arxivRe = regexp.MustCompile(`(?i)arxiv[:/. ]\s*(\d{4}\.\d{4,5})`)
 
 // toPaper converts an extractor item into our record.
 func toPaper(it Item) *paper.Paper {
@@ -112,7 +115,7 @@ func toPaper(it Item) *paper.Paper {
 
 	// arXiv preprints carry the id in archiveID or repository rather than in a
 	// field of their own.
-	for _, s := range []string{it.ArchiveID, it.Repository, it.URL} {
+	for _, s := range []string{it.ArchiveID, it.Repository, it.URL, it.DOI} {
 		if m := arxivRe.FindStringSubmatch(s); m != nil {
 			p.ArxivID = m[1]
 			break

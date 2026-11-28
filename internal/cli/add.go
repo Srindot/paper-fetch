@@ -86,7 +86,10 @@ func attachFromInbox(query, dest string, tags []string, note string) error {
 	}
 	if len(tags) > 0 {
 		p.Tags = mergeTags(p.Tags, tags)
-		_ = paper.SaveInfo(e.LibraryPath, p)
+		// SaveInfo never overwrites, so this used to drop the tags silently.
+		if err := paper.SetTags(e.LibraryPath, p.Tags); err != nil {
+			return err
+		}
 	}
 
 	dir, err := linkIntoProject(e.LibraryPath, dest, p, note)

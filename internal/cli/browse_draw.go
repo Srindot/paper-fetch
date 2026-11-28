@@ -2,581 +2,835 @@ package cli
 
 import (
 	"fmt"
+	"math"
+	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/srindot/paper-fetch/internal/paper"
 )
 
-// line writes one row of the alt screen. Raw mode means we supply the carriage
-// return ourselves, and clearLine stops a longer previous row showing through.
-func line(s string) { fmt.Print(s + clearLine + "\r\n") }
+// ── palette ─────────────────────────────────────────────────────────────────
+//
+// Rosé Pine. The surfaces are only ever painted under a cursor, in the status
+// bar, and behind the help panel.
 
-// seg is one coloured run inside a row. Rows are assembled from segments so
-// that a selection bar can be painted behind all of them at once, which is the
-// only place this interface ever sets a background.
-type seg struct {
-	s    string
-	c    hue
-	bold bool
+var (
+	baseC    = hue{0x19, 0x17, 0x24, 233}
+	surfaceC = hue{0x1f, 0x1d, 0x2e, 234}
+	hlHighC  = hue{0x52, 0x4f, 0x67, 239}
+)
+
+// ── glyphs ──────────────────────────────────────────────────────────────────
+
+type glyphSet struct {
+	capL, capR, join                                    string
+	inbox, projects, folder, here, pdf                  string
+	users, year, kind, journal, link, tag, search, sort string
+	help, check, warn, page, empty                      string
+	cite, url, added, notes, shelf                      string
 }
 
-func plain(s string, c hue) seg { return seg{s, c, false} }
-func heavy(s string, c hue) seg { return seg{s, c, true} }
-
-// renderRow lays segments out to an exact width, optionally over a surface.
-func renderRow(segs []seg, width int, bg *hue) string {
-	used := 0
-	var sb strings.Builder
-	for _, g := range segs {
-		used += len([]rune(g.s))
-		switch {
-		case bg != nil && g.bold:
-			sb.WriteString(g.c.boldOn(*bg, g.s))
-		case bg != nil:
-			sb.WriteString(g.c.on(*bg, g.s))
-		case g.bold:
-			sb.WriteString(g.c.bold(g.s))
-		default:
-			sb.WriteString(g.c.paint(g.s))
-		}
-	}
-	if gap := width - used; gap > 0 {
-		sp := strings.Repeat(" ", gap)
-		if bg != nil {
-			sb.WriteString(text.on(*bg, sp))
-		} else {
-			sb.WriteString(sp)
-		}
-	}
-	return sb.String()
+// Nerd Font glyphs. kitty, WezTerm and Ghostty ship the symbols themselves, so
+// these render without a patched font.
+var nerd = glyphSet{
+	capL: "", capR: "", join: "",
+	inbox: "", projects: "", folder: "", here: "", pdf: "",
+	users: "", year: "", kind: "", journal: "", link: "",
+	tag: "", search: "", sort: "",
+	help: "", check: "", warn: "", page: "", empty: "",
+	cite: "\uf10d", url: "\uf0ac", added: "\uf017", notes: "\uf044", shelf: "\uf02d",
 }
 
-// clip truncates to a rune count, with an ellipsis when it has to cut.
-func clip(s string, width int) string {
-	r := []rune(s)
-	if width < 2 || len(r) <= width {
-		return s
-	}
-	return string(r[:width-1]) + glyph("…", "~")
+var plainGlyphs = glyphSet{
+	capL: " ", capR: " ", join: " ",
+	inbox: ">", projects: ">", folder: "+", here: "*", pdf: "-",
+	users: "@", year: "#", kind: "~", journal: "&", link: ":",
+	tag: "#", search: "/", sort: "^", help: "?", check: "+", warn: "!", page: "=", empty: " ",
+	cite: "\"", url: "@", added: "+", notes: "*", shelf: "=",
 }
 
-// layout uses yazi's column ratio: a narrow parent, a wide current, a generous
-// preview.
-func (b *browser) layout() (lw, mw, rw int) {
-	usable := b.w - 11
-	lw = usable * 1 / 8
-	rw = usable * 3 / 8
-	if lw < 14 {
-		lw = 14
+func (b *browser) g() glyphSet {
+	if !unicodeOK || os.Getenv("FETCHPAPER_ICONS") == "never" {
+		return plainGlyphs
 	}
-	if rw < 22 {
-		rw = 22
-	}
-	mw = usable - lw - rw
-	if mw < 18 {
-		mw = 18
+	return nerd
+}
+
+// ── geometry ────────────────────────────────────────────────────────────────
+
+type rect struct{ x, y, w, h int }
+
+// panes follows yazi: a narrow parent, a wide current, a generous preview —
+// dropping the parent, then the preview, as the terminal narrows.
+func (b *browser) panes() (left, mid, right rect) {
+	top, h := 1, b.listRows()
+	avail := b.w - 2
+	switch {
+	case b.w >= 100:
+		usable := avail - 6
+		lw := clampInt(usable/8, 14, 26)
+		rw := usable * 3 / 8
+		mw := usable - lw - rw
+		left = rect{1, top, lw, h}
+		mid = rect{1 + lw + 3, top, mw, h}
+		right = rect{mid.x + mw + 3, top, rw, h}
+	case b.w >= 64:
+		usable := avail - 3
+		rw := usable * 2 / 5
+		mid = rect{1, top, usable - rw, h}
+		right = rect{mid.x + mid.w + 3, top, rw, h}
+	default:
+		mid = rect{1, top, avail, h}
 	}
 	return
 }
 
-func (b *browser) draw() {
-	fmt.Print(homeCursor + clearBelow)
-	lw, mw, rw := b.layout()
-	rows := b.listRows()
-
-	left := b.leftColumn(lw, rows)
-	mid := b.midColumn(mw, rows)
-	right := b.rightColumn(rw, rows)
-
-	b.drawTopBorder(lw, mw, rw)
-	v := muted.paint(glyph("│", "|"))
-	for i := 0; i < rows; i++ {
-		line(v + " " + padTo(at(left, i), lw) + " " +
-			v + " " + padTo(at(mid, i), mw) + " " +
-			v + " " + padTo(at(right, i), rw) + " " + v)
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
 	}
-	b.drawBottomBorder(lw, mw, rw)
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
-// The frame. Column dividers run the full height and the title and status sit
-// inside the border, which is what makes this read as an application rather
-// than text floating on a wallpaper.
-func (b *browser) drawTopBorder(lw, mw, rw int) {
-	b.border(lw, mw, rw, glyph("╭", "+"), glyph("╮", "+"), glyph("┬", "+"),
-		b.titleBar(), "")
+// ── frame ───────────────────────────────────────────────────────────────────
+
+type placement struct {
+	path           string
+	row, col, rows int
 }
 
-func (b *browser) drawBottomBorder(lw, mw, rw int) {
-	b.border(lw, mw, rw, glyph("╰", "+"), glyph("╯", "+"), glyph("┴", "+"),
-		b.statusBar(), b.positionLabel())
+func (b *browser) draw(c *canvas) *placement {
+	left, mid, right := b.panes()
+
+	b.drawHeader(c)
+	if left.w > 0 {
+		b.drawParent(c, left)
+		b.separator(c, left.x+left.w+1, left.y, left.h)
+	}
+	b.drawCurrent(c, mid)
+
+	var img *placement
+	if right.w > 0 {
+		b.separator(c, mid.x+mid.w+1, mid.y, mid.h)
+		img = b.drawPreview(c, right)
+	}
+	b.drawStatus(c)
+
+	if b.help {
+		b.drawHelp(c)
+		return nil // the panel would sit under the image otherwise
+	}
+	return img
 }
 
-// border draws one horizontal edge. The inset text starts after the first
-// column divider rather than at the corner, so the dividers always line up
-// with the columns however long the title or the key hints get.
-func (b *browser) border(lw, mw, rw int, leftCap, rightCap, tee, inset, tail string) {
-	h := muted.paint(glyph("─", "-"))
-	t := muted.paint(tee)
+func (b *browser) separator(c *canvas, x, y, h int) {
+	for i := 0; i < h; i++ {
+		c.put(x, y+i, "│", fgs(overlay), x+1)
+	}
+}
 
-	var sb strings.Builder
-	sb.WriteString(muted.paint(leftCap))
-	sb.WriteString(strings.Repeat(h, lw+2)) // over the first column
-	sb.WriteString(t)
+// ── header ──────────────────────────────────────────────────────────────────
 
-	col := lw + 4 // cells used so far
-	sb.WriteString(h)
-	col++
+func (b *browser) drawHeader(c *canvas) {
+	g := b.g()
+	x := c.put(1, 0, g.journal+" ", fgs(rose), c.w)
+	x = c.put(x, 0, "fetchpaper", fgb(rose), c.w)
 
-	if n := visibleLen(inset); n > 0 && col+n < b.w-4 {
-		sb.WriteString(inset)
-		col += n
+	crumb := func(s string, h hue, last bool) {
+		x = c.put(x, 0, "  ›  ", fgs(muted), c.w)
+		st := fgs(h)
+		if last {
+			st.bold = true
+		}
+		x = c.put(x, 0, s, st, c.w)
+	}
+	switch b.loc {
+	case paneInbox:
+		crumb("inbox", foam, true)
+	case paneProjects:
+		crumb("projects", gold, true)
+	case paneProject:
+		crumb("projects", gold, false)
+		crumb(filepath.Base(b.scope), iris, true)
 	}
 
-	second := lw + mw + 6
-	tailLen := visibleLen(tail)
-	for ; col < b.w-1-tailLen; col++ {
-		if col == second {
-			sb.WriteString(t)
+	// Right: the two roots as tabs, the active one in a pill.
+	tabs := []struct {
+		key, name string
+		n         int
+		h         hue
+		on        bool
+	}{
+		{"1", "inbox", len(b.all), foam, b.loc == paneInbox},
+		{"2", "projects", len(b.projects), gold, b.loc == paneProjects || b.loc == paneProject},
+	}
+	width := 0
+	for _, t := range tabs {
+		width += textWidth(fmt.Sprintf(" %s %s %d ", t.key, t.name, t.n)) + 3
+	}
+	tx := c.w - width - 1
+	if tx < x+2 {
+		return
+	}
+	for _, t := range tabs {
+		label := fmt.Sprintf(" %s %s %d ", t.key, t.name, t.n)
+		if t.on {
+			tx = c.put(tx, 0, g.capL, fgs(highlight), c.w)
+			tx = c.put(tx, 0, label, onb(t.h, highlight), c.w)
+			tx = c.put(tx, 0, g.capR, fgs(highlight), c.w)
 		} else {
-			sb.WriteString(h)
+			tx = c.put(tx+1, 0, label, fgs(muted), c.w) + 1
 		}
+		tx++
 	}
-	sb.WriteString(tail)
-	sb.WriteString(muted.paint(rightCap))
-	line(sb.String())
 }
 
-func (b *browser) titleBar() string {
-	segs := []seg{plain(" ", muted), heavy("fetchpaper", rose)}
-	switch b.loc {
-	case paneInbox:
-		segs = append(segs, plain(" "+glyph("›", ">")+" ", muted), plain("inbox", foam))
-	case paneProjects:
-		segs = append(segs, plain(" "+glyph("›", ">")+" ", muted), plain("projects", gold))
-	case paneProject:
-		segs = append(segs, plain(" "+glyph("›", ">")+" ", muted), plain("projects", gold),
-			plain(" "+glyph("›", ">")+" ", muted), plain(filepath.Base(b.scope), gold))
-	}
-	if name := b.cursorName(); name != "" {
-		segs = append(segs, plain(" "+glyph("›", ">")+" ", muted),
-			plain(clip(name, maxInt(10, b.w/3)), subtle))
-	}
-	if b.typing || b.query != "" {
-		q := b.query
-		if b.typing {
-			q += glyph("▏", "_")
-		}
-		segs = append(segs, plain("  /", love), plain(q, love))
-	}
-	segs = append(segs, plain(" ", muted))
-	return renderRow(segs, 0, nil)
+// ── rows ────────────────────────────────────────────────────────────────────
+
+// bar lays a rounded cursor bar across a pane row, yazi-style.
+func (b *browser) bar(c *canvas, r rect, y int, bg hue) {
+	g := b.g()
+	c.put(r.x, y, g.capL, fgs(bg), r.x+r.w)
+	c.fill(r.x+1, y, r.w-2, style{bg: bg, hasBg: true})
+	c.put(r.x+r.w-1, y, g.capR, fgs(bg), r.x+r.w)
 }
 
-// ── bars ────────────────────────────────────────────────────────────────────
-
-func (b *browser) cursorName() string {
-	switch b.loc {
-	case paneRoot:
-		if b.cursor < len(rootNames) {
-			return rootNames[b.cursor]
-		}
-	case paneProjects:
-		if b.cursor < len(b.projects) {
-			return filepath.Base(b.projects[b.cursor].dir)
-		}
-	default:
-		if it := b.current(); it != nil {
-			return it.e.Title
-		}
-	}
-	return ""
+// rowStyle picks colours for a row given whether it is under the cursor and
+// whether its pane is the one your keys drive.
+type rowStyle struct {
+	icon, name, meta style
 }
 
-// statusBar sits in the bottom border: a mode badge and the keys that apply
-// where you are.
-func (b *browser) statusBar() string {
-	if b.confirm != "" {
-		return base().boldOn(love, " "+gWarn()+" ") + renderRow([]seg{
-			plain(" "+b.confirm, text), plain("   y / n ", muted),
-		}, 0, nil)
+func (b *browser) styles(iconHue hue, hovered, active bool) rowStyle {
+	switch {
+	case hovered && active:
+		return rowStyle{onb(baseC, rose), onb(baseC, rose), on(baseC, rose)}
+	case hovered:
+		return rowStyle{on(iconHue, highlight), onb(text, highlight), on(subtle, highlight)}
+	case active:
+		return rowStyle{fgs(iconHue), fgs(text), fgs(muted)}
 	}
-	if b.status != "" {
-		return renderRow([]seg{
-			plain(" "+gCheck()+" ", foam), plain(b.status, subtle), plain(" ", muted),
-		}, 0, nil)
-	}
-
-	var mode string
-	var badge hue
-	switch b.loc {
-	case paneRoot:
-		mode, badge = " HOME ", rose
-	case paneInbox:
-		mode, badge = " INBOX ", foam
-	case paneProjects:
-		mode, badge = " PROJECTS ", gold
-	case paneProject:
-		mode, badge = " "+strings.ToUpper(clip(filepath.Base(b.scope), 14))+" ", gold
-	}
-
-	var keys []string
-	switch b.loc {
-	case paneRoot:
-		keys = []string{"jk", "l enter", "/ find", "q quit"}
-	case paneProjects:
-		keys = []string{"jk", "l enter", "h back", "/ find", "q quit"}
-	default:
-		keys = []string{"jk", "l open", "h back", "/ find", "a attach",
-			"y bib", "t cite", "b abstract", "d forget", "q quit"}
-	}
-	hint := strings.Join(keys, "  "+glyph("·", "-")+"  ")
-	for len(keys) > 2 && len([]rune(mode))+len([]rune(hint))+24 > b.w {
-		keys = keys[:len(keys)-1]
-		hint = strings.Join(keys, "  "+glyph("·", "-")+"  ")
-	}
-
-	return base().boldOn(badge, mode) + renderRow([]seg{plain(" "+hint+" ", muted)}, 0, nil)
+	return rowStyle{fgs(iconHue), fgs(subtle), fgs(muted)}
 }
 
-func (b *browser) positionLabel() string {
-	n := b.rowCount()
-	if n == 0 {
-		return muted.paint(" empty ")
+// entry draws one row: icon, name, and right-aligned meta.
+func (b *browser) entry(c *canvas, r rect, y int, icon string, iconHue hue, name, meta string,
+	metaHue hue, hovered, active bool) (nameX int) {
+	if hovered {
+		bg := rose
+		if !active {
+			bg = highlight
+		}
+		b.bar(c, r, y, bg)
 	}
-	return renderRow([]seg{
-		plain(" ", muted),
-		plain(fmt.Sprint(b.cursor+1), text),
-		plain("/"+fmt.Sprint(n)+" ", muted),
-	}, 0, nil)
+	st := b.styles(iconHue, hovered, active)
+	if !hovered && meta != "" {
+		st.meta = fgs(metaHue)
+	}
+	limit := r.x + r.w - 1
+	x := c.put(r.x+1, y, icon, st.icon, limit)
+	x = c.put(x, y, " ", st.name, limit)
+	nameX = x
+
+	metaW := textWidth(meta)
+	nameRoom := limit - x - 1
+	if meta != "" {
+		nameRoom -= metaW + 2
+	}
+	c.put(x, y, clipText(name, nameRoom), st.name, limit)
+	if meta != "" && nameRoom > 6 {
+		c.put(limit-metaW-1, y, meta, st.meta, limit)
+	}
+	return nameX
 }
 
-// ── columns ─────────────────────────────────────────────────────────────────
-
-// leftColumn is the level above, with the way you came in marked. Its cursor
-// uses the dimmer surface, because it is not where your keys are going.
-func (b *browser) leftColumn(w, rows int) []string {
-	mark := func(name string, on bool, c hue) string {
-		segs := []seg{plain("  ", muted), plain(clip(name, w-3), c)}
-		if on {
-			return renderRow(segs, w, &overlay)
-		}
-		return renderRow(segs, w, nil)
+// highlightMatches marks search terms inside a title already on the canvas.
+func (b *browser) highlightMatches(c *canvas, x, y int, shown string, hovered bool) {
+	f := parseQuery(b.query)
+	if len(f.free) == 0 {
+		return
 	}
-
-	switch b.loc {
-	case paneInbox, paneProjects:
-		out := make([]string, 0, len(rootNames))
-		for i, name := range rootNames {
-			c := foam
-			if i == 1 {
-				c = gold
-			}
-			out = append(out, mark(name, i == b.rootCur, c))
-		}
-		return out
-	case paneProject:
-		var out []string
-		for i, pr := range b.projects {
-			if i >= rows {
+	low := strings.ToLower(shown)
+	for _, term := range f.free {
+		t := strings.ToLower(term)
+		for from := 0; from < len(low); {
+			i := strings.Index(low[from:], t)
+			if i < 0 {
 				break
 			}
-			out = append(out, mark(filepath.Base(pr.dir), pr.dir == b.scope, gold))
+			start := from + i
+			cx := x + textWidth(shown[:start])
+			n := textWidth(shown[start : start+len(t)])
+			c.restyle(cx, y, n, func(s style) style {
+				if hovered {
+					s.under = true
+					return s
+				}
+				s.fg, s.hasFg, s.bold = gold, true, true
+				return s
+			})
+			from = start + len(t)
 		}
-		return out
 	}
-	return nil
 }
 
-// midColumn is what you are looking at. The row under the cursor gets the
-// brighter surface — the one place a background is ever painted.
-func (b *browser) midColumn(w, rows int) []string {
-	bar := func(segs []seg, selected bool) string {
-		if selected {
-			return renderRow(segs, w, &highlight)
-		}
-		return renderRow(segs, w, nil)
-	}
+// ── panes ───────────────────────────────────────────────────────────────────
 
+func (b *browser) drawParent(c *canvas, r rect) {
+	g := b.g()
+	switch b.loc {
+	case paneInbox, paneProjects:
+		for i, name := range rootNames {
+			icon, h, n := g.inbox, foam, len(b.all)
+			if i == 1 {
+				icon, h, n = g.projects, gold, len(b.projects)
+			}
+			b.entry(c, r, r.y+i, icon, h, name, fmt.Sprint(n), muted, i == b.rootCur, false)
+		}
+	case paneProject:
+		for i, pr := range b.projects {
+			if i >= r.h {
+				break
+			}
+			icon, h := g.folder, gold
+			if pr.dir == b.cwd {
+				icon, h = g.here, rose
+			}
+			b.entry(c, r, r.y+i, icon, h, filepath.Base(pr.dir), "", muted, pr.dir == b.scope, false)
+		}
+	}
+}
+
+func (b *browser) drawCurrent(c *canvas, r rect) {
+	g := b.g()
 	switch b.loc {
 	case paneRoot:
-		var out []string
 		for i, name := range rootNames {
-			c, count := foam, len(b.all)
+			icon, h, n := g.inbox, foam, len(b.all)
 			if i == 1 {
-				c, count = gold, len(b.projects)
+				icon, h, n = g.projects, gold, len(b.projects)
 			}
-			n := fmt.Sprint(count)
-			label := clip(name, w-6-len(n))
-			out = append(out, bar([]seg{
-				plain(" "+glyph("▸", ">")+" ", c),
-				heavyIf(label, text, i == b.cursor),
-				plain(strings.Repeat(" ", maxInt(1, w-5-len([]rune(label))-len(n))), muted),
-				plain(n, muted),
-			}, i == b.cursor))
+			b.entry(c, r, r.y+i, icon, h, name, fmt.Sprint(n), muted, i == b.cursor, true)
 		}
-		return out
 
 	case paneProjects:
-		b.scroll(rows)
-		var out []string
-		for i := b.offset; i < len(b.projects) && i < b.offset+rows; i++ {
-			pr := b.projects[i]
-			name := filepath.Base(pr.dir)
-			n := fmt.Sprint(pr.count)
-			glyphCol := gold
-			if pr.dir == b.cwd {
-				glyphCol = rose
-			}
-			label := clip(name, w-6-len(n))
-			out = append(out, bar([]seg{
-				plain(" "+glyph("▸", ">")+" ", glyphCol),
-				heavyIf(label, text, i == b.cursor),
-				plain(strings.Repeat(" ", maxInt(1, w-5-len([]rune(label))-len(n))), muted),
-				plain(n, muted),
-			}, i == b.cursor))
+		if len(b.projects) == 0 {
+			b.emptyState(c, r, g.folder, "No project holds a paper yet",
+				"open the inbox, pick a paper, press a")
+			return
 		}
-		return out
+		b.scroll(r.h)
+		for i := b.offset; i < len(b.projects) && i < b.offset+r.h; i++ {
+			pr := b.projects[i]
+			icon, h, meta := g.folder, gold, fmt.Sprint(pr.count)
+			name := filepath.Base(pr.dir)
+			if pr.dir == b.cwd {
+				icon, h = g.here, rose
+				meta = "here  " + meta
+			}
+			b.entry(c, r, r.y+i-b.offset, icon, h, name, meta, muted, i == b.cursor, true)
+		}
 
 	default:
-		b.scroll(rows)
-		var out []string
-		for i := b.offset; i < len(b.shown) && i < b.offset+rows; i++ {
-			out = append(out, bar(b.paperSegs(b.all[b.shown[i]], w, i == b.cursor), i == b.cursor))
-		}
-		return out
-	}
-}
-
-func heavyIf(s string, c hue, b bool) seg {
-	if b {
-		return heavy(s, c)
-	}
-	return plain(s, c)
-}
-
-// paperSegs is one paper row: a mark, the title, and in small the projects it
-// is filed in — so the inbox shows what is already cited where.
-func (b *browser) paperSegs(it *item, w int, selected bool) []seg {
-	chips := ""
-	if b.loc == paneInbox {
-		if names := projectsOf(it); len(names) > 0 {
-			chips = strings.Join(names, " ")
-			if len([]rune(chips)) > w/3 {
-				chips = fmt.Sprintf("%d projects", len(names))
+		if len(b.shown) == 0 {
+			switch {
+			case b.query != "":
+				b.emptyState(c, r, g.search, "Nothing matches", "esc to clear the search")
+			case b.loc == paneProject:
+				b.emptyState(c, r, g.folder, "Nothing filed here", "")
+			default:
+				b.emptyState(c, r, g.inbox, "The inbox is empty",
+					"run fetchpaper serve, then save from your browser")
 			}
+			return
+		}
+		b.scroll(r.h)
+		for i := b.offset; i < len(b.shown) && i < b.offset+r.h; i++ {
+			it := b.all[b.shown[i]]
+			meta, metaHue := "", muted
+			if b.loc == paneInbox {
+				if names := projectsOf(it); len(names) > 0 {
+					meta, metaHue = strings.Join(names, " "), pine
+					if textWidth(meta) > r.w/3 {
+						meta = fmt.Sprintf("%d projects", len(names))
+					}
+				}
+			} else if it.e.Year > 0 {
+				meta, metaHue = fmt.Sprint(it.e.Year), gold
+			}
+			y := r.y + i - b.offset
+			hovered := i == b.cursor
+			nameX := b.entry(c, r, y, g.pdf, love, it.e.Title, meta, metaHue, hovered, true)
+			room := r.x + r.w - 1 - nameX - 1
+			if meta != "" {
+				room -= textWidth(meta) + 2
+			}
+			b.highlightMatches(c, nameX, y, clipText(it.e.Title, room), hovered)
 		}
 	}
-	title := clip(it.e.Title, maxInt(8, w-5-len([]rune(chips))))
-	segs := []seg{
-		plain(" "+glyph("▪", "-")+" ", foam),
-		heavyIf(title, text, selected),
+}
+
+func (b *browser) emptyState(c *canvas, r rect, icon, msg, hint string) {
+	y := r.y + r.h/3
+	c.put(r.x+(r.w-textWidth(icon))/2, y, icon, fgs(highlight), r.x+r.w)
+	c.put(r.x+(r.w-textWidth(msg))/2, y+2, msg, fgs(subtle), r.x+r.w)
+	if hint != "" {
+		c.put(r.x+(r.w-textWidth(hint))/2, y+3, hint, fgs(muted), r.x+r.w)
 	}
-	if chips != "" {
-		gap := maxInt(1, w-4-len([]rune(title))-len([]rune(chips)))
-		segs = append(segs,
-			plain(strings.Repeat(" ", gap), muted),
-			plain(chips, pine))
-	}
-	return segs
 }
 
 // ── preview ─────────────────────────────────────────────────────────────────
 
-func (b *browser) rightColumn(w, rows int) []string {
+func (b *browser) drawPreview(c *canvas, r rect) *placement {
+	g := b.g()
 	switch b.loc {
 	case paneRoot:
 		if b.cursor == 0 {
-			return b.previewList(b.allItems(), w, rows)
+			b.previewList(c, r, g.inbox, foam, "Inbox", "everything you own", b.allItems())
+		} else {
+			b.previewProjects(c, r)
 		}
-		return b.previewProjects(w, rows)
 	case paneProjects:
 		if b.cursor < len(b.projects) {
-			return b.previewList(b.papersIn(b.projects[b.cursor].dir), w, rows)
+			b.previewProject(c, r, b.projects[b.cursor])
 		}
 	default:
 		if it := b.current(); it != nil {
-			return b.previewPaper(it, w, rows)
+			return b.previewPaper(c, r, it)
 		}
 	}
 	return nil
 }
 
-func (b *browser) allItems() []*item {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	return append([]*item{}, b.all...)
+// section draws a small heading with a hairline rule after it.
+func section(c *canvas, r rect, y int, name string) {
+	x := c.put(r.x, y, strings.ToUpper(name), fgb(muted), r.x+r.w)
+	for x++; x < r.x+r.w; x++ {
+		c.put(x, y, "─", fgs(overlay), r.x+r.w)
+	}
 }
 
-func (b *browser) previewList(items []*item, w, rows int) []string {
-	out := []string{renderRow([]seg{plain(plural(len(items), "paper"), subtle)}, 0, nil), ""}
+func (b *browser) previewList(c *canvas, r rect, icon string, h hue, title, sub string, items []*item) {
+	g := b.g()
+	lim := r.x + r.w
+	x := c.put(r.x, r.y, icon+" ", fgs(h), lim)
+	c.put(x, r.y, clipText(title, lim-x), fgb(text), lim)
+	c.put(r.x, r.y+1, clipText(sub, r.w), fgs(muted), lim)
+	c.put(r.x, r.y+2, plural(len(items), "paper"), fgs(subtle), lim)
+
+	y := r.y + 4
+	if len(items) > 0 {
+		section(c, r, y, "papers")
+		y += 2
+	}
 	for _, it := range items {
-		if len(out) >= rows {
+		if y >= r.y+r.h {
 			break
 		}
-		out = append(out, renderRow([]seg{
-			plain(glyph("▪", "-")+" ", muted),
-			plain(clip(it.e.Title, w-2), subtle),
-		}, 0, nil))
+		x := c.put(r.x, y, g.pdf+" ", fgs(love), lim)
+		yr := ""
+		if it.e.Year > 0 {
+			yr = fmt.Sprint(it.e.Year)
+		}
+		c.put(x, y, clipText(it.e.Title, lim-x-len(yr)-2), fgs(subtle), lim)
+		if yr != "" {
+			c.put(lim-len(yr), y, yr, fgs(gold), lim)
+		}
+		y++
 	}
-	return out
 }
 
-func (b *browser) previewProjects(w, rows int) []string {
-	out := []string{renderRow([]seg{plain(plural(len(b.projects), "project"), subtle)}, 0, nil), ""}
+func (b *browser) previewProjects(c *canvas, r rect) {
+	g := b.g()
+	lim := r.x + r.w
+	x := c.put(r.x, r.y, g.projects+" ", fgs(gold), lim)
+	c.put(x, r.y, "Projects", fgb(text), lim)
+	c.put(r.x, r.y+1, "every directory that cites a paper", fgs(muted), lim)
+	c.put(r.x, r.y+2, plural(len(b.projects), "project"), fgs(subtle), lim)
+	y := r.y + 4
+	if len(b.projects) > 0 {
+		section(c, r, y, "projects")
+		y += 2
+	}
 	for _, pr := range b.projects {
-		if len(out) >= rows {
+		if y >= r.y+r.h {
 			break
 		}
-		out = append(out, renderRow([]seg{
-			plain(glyph("▸", ">")+" ", gold),
-			plain(clip(filepath.Base(pr.dir), w-8), subtle),
-			plain("  "+fmt.Sprint(pr.count), muted),
-		}, 0, nil))
+		icon, h := g.folder, gold
+		if pr.dir == b.cwd {
+			icon, h = g.here, rose
+		}
+		x := c.put(r.x, y, icon+" ", fgs(h), lim)
+		n := fmt.Sprint(pr.count)
+		c.put(x, y, clipText(filepath.Base(pr.dir), lim-x-len(n)-2), fgs(subtle), lim)
+		c.put(lim-len(n), y, n, fgs(muted), lim)
+		y++
 	}
-	return out
 }
 
 // previewPaper is everything about one paper you would otherwise open a file
-// to learn.
-func (b *browser) previewPaper(it *item, w, rows int) []string {
-	b.mu.RLock()
-	p := it.p
-	b.mu.RUnlock()
-	if p == nil {
-		if loaded, err := paper.LoadInfo(it.e.LibraryPath); err == nil {
-			p = loaded
-			b.mu.Lock()
-			it.p = loaded
-			b.mu.Unlock()
+// to learn, under its first page when the terminal can draw images.
+func (b *browser) previewPaper(c *canvas, r rect, it *item) *placement {
+	g := b.g()
+	lim := r.x + r.w
+	p, _ := b.paperFor(it)
+	y := r.y
+
+	// The first page.
+	var img *placement
+	if b.graphics && !b.hidePage && r.h >= 24 && r.w >= 24 {
+		maxRows := r.h * 36 / 100
+		if th, ok := b.thumbs.get(it.e.LibraryPath); ok {
+			cw, ch := cellSize()
+			aspect := float64(th.w) / float64(th.h)
+			rows := maxRows
+			cols := int(math.Round(float64(rows) * ch * aspect / cw))
+			if cols > r.w-2 {
+				cols = r.w - 2
+				rows = int(float64(cols) * cw / (ch * aspect))
+			}
+			if rows >= 4 {
+				col := r.x + (r.w-cols)/2
+				img = &placement{path: th.path, row: y + 1, col: col + 1, rows: rows}
+				y += rows + 1
+			}
+		} else {
+			msg := g.page + "  rendering page one…"
+			c.put(r.x+(r.w-textWidth(msg))/2, y+maxRows/2, msg, fgs(muted), lim)
+			y += maxRows + 1
 		}
 	}
 
-	var out []string
-	add := func(segs ...seg) { out = append(out, renderRow(segs, 0, nil)) }
-
-	for _, l := range wrapLines(it.e.Title, w, 3) {
-		add(heavy(l, text))
+	for _, l := range wrapLines(it.e.Title, r.w, 3) {
+		c.put(r.x, y, l, fgb(text), lim)
+		y++
 	}
-	add()
-	if it.e.Authors != "" {
-		for _, l := range wrapLines(it.e.Authors, w, 2) {
-			add(plain(l, subtle))
+	y++
+
+	field := func(icon string, ih hue, value string, vh hue, lines int) {
+		if value == "" || y >= r.y+r.h {
+			return
+		}
+		for i, l := range wrapLines(value, r.w-3, lines) {
+			if i == 0 {
+				c.put(r.x, y, icon, fgs(ih), lim)
+			}
+			c.put(r.x+3, y, l, fgs(vh), lim)
+			y++
 		}
 	}
 
-	var meta []seg
-	if it.e.Year > 0 {
-		meta = append(meta, plain(fmt.Sprint(it.e.Year), gold))
-	}
-	if p != nil && p.ItemType != "" {
-		if len(meta) > 0 {
-			meta = append(meta, plain("  "+glyph("·", "-")+"  ", muted))
+	field(g.users, iris, it.e.Authors, subtle, 2)
+
+	if it.e.Year > 0 || (p != nil && p.ItemType != "") {
+		x := r.x
+		if it.e.Year > 0 {
+			x = c.put(x, y, g.year, fgs(gold), lim)
+			x = c.put(x+2, y, fmt.Sprint(it.e.Year), fgs(gold), lim)
+			x += 3
 		}
-		meta = append(meta, plain(p.ItemType, pine))
+		if p != nil && p.ItemType != "" {
+			x = c.put(x, y, g.kind, fgs(pine), lim)
+			c.put(x+2, y, p.ItemType, fgs(pine), lim)
+		}
+		y++
 	}
-	if len(meta) > 0 {
-		add(meta...)
-	}
-	if it.e.Journal != "" {
-		add(plain(clip(it.e.Journal, w), subtle))
+	field(g.journal, pine, it.e.Journal, subtle, 1)
+	if p != nil {
+		var pub []string
+		if p.Publisher != "" {
+			pub = append(pub, p.Publisher)
+		}
+		if p.Volume != "" {
+			v := "vol. " + p.Volume
+			if p.Issue != "" {
+				v += "(" + p.Issue + ")"
+			}
+			pub = append(pub, v)
+		}
+		if p.Pages != "" {
+			pub = append(pub, "pp. "+p.Pages)
+		}
+		if len(pub) > 0 && it.e.Journal == "" {
+			field(g.journal, pine, strings.Join(pub, " · "), subtle, 1)
+		} else if len(pub) > 0 {
+			field(" ", pine, strings.Join(pub, " · "), muted, 1)
+		}
 	}
 	switch {
+	case it.e.ArxivID != "" && it.e.DOI != "":
+		field(g.link, foam, "arXiv:"+it.e.ArxivID+"  ·  doi:"+it.e.DOI, foam, 1)
 	case it.e.ArxivID != "":
-		add(plain("arXiv:"+it.e.ArxivID, foam))
+		field(g.link, foam, "arXiv:"+it.e.ArxivID, foam, 1)
 	case it.e.DOI != "":
-		add(plain(clip("doi:"+it.e.DOI, w), foam))
+		field(g.link, foam, "doi:"+it.e.DOI, foam, 1)
 	}
-	if len(it.e.Tags) > 0 {
-		add(plain(clip("#"+strings.Join(it.e.Tags, " #"), w), iris))
-	}
-
-	add()
-	if p != nil && p.Abstract != "" {
-		for _, l := range wrapLines(p.Abstract, w, maxInt(2, rows-len(out)-3)) {
-			add(plain(l, subtle))
+	if p != nil {
+		field(g.cite, rose, p.CiteKey(), rose, 1)
+		if p.URL != "" && it.e.DOI == "" && it.e.ArxivID == "" {
+			field(g.url, muted, p.URL, muted, 1)
 		}
-	} else {
-		add(plain("no abstract", muted))
+	}
+	if !it.e.AddedAt.IsZero() {
+		field(g.added, muted, "added "+it.e.AddedAt.Local().Format("2 Jan 2006"), muted, 1)
 	}
 
-	add()
-	if names := projectsOf(it); len(names) > 0 {
-		add(plain("in ", muted), plain(clip(strings.Join(names, ", "), w-3), pine))
-	} else {
-		add(plain("in no project", muted))
+	// Tags as small pills.
+	if len(it.e.Tags) > 0 && y < r.y+r.h {
+		c.put(r.x, y, g.tag, fgs(iris), lim)
+		x := r.x + 3
+		for _, t := range it.e.Tags {
+			w := textWidth(t) + 4
+			if x+w > lim {
+				y++
+				x = r.x + 3
+				if y >= r.y+r.h {
+					break
+				}
+			}
+			x = c.put(x, y, g.capL, fgs(overlay), lim)
+			x = c.put(x, y, "#"+t, on(iris, overlay), lim)
+			x = c.put(x, y, g.capR, fgs(overlay), lim) + 1
+		}
+		y++
 	}
-	return out
+
+	// The bottom of the preview, allocated from the bottom up: where it is
+	// filed always shows; your notes come next, because they are yours; the
+	// abstract takes whatever is left. A section that cannot show any text is
+	// left out rather than drawn as an empty heading.
+	bottom := r.y + r.h
+	filedAt := bottom - 3
+	var notes []string
+	for _, raw := range b.notesFor(it, 6) {
+		notes = append(notes, wrapLines(raw, r.w, 3)...)
+	}
+	if len(notes) > 6 {
+		notes = append(notes[:5], "…")
+	}
+	notesAt := filedAt
+	if len(notes) > 0 {
+		need := len(notes) + 3
+		if filedAt-need < y+1 { // not enough room: keep as many lines as fit
+			keep := filedAt - y - 4
+			if keep < 1 {
+				notes = nil
+			} else if keep < len(notes) {
+				notes = notes[:keep]
+			}
+			need = len(notes) + 3
+		}
+		if len(notes) > 0 {
+			notesAt = filedAt - need
+		}
+	}
+
+	abstractAt := y + 1
+	if room := notesAt - (abstractAt + 2) - 1; room >= 1 {
+		section(c, r, abstractAt, "abstract")
+		abstract := ""
+		if p != nil {
+			abstract = p.Abstract
+		}
+		ly := abstractAt + 2
+		if abstract == "" {
+			c.put(r.x, ly, "no abstract", fgs(muted), lim)
+		} else {
+			for _, l := range wrapLines(abstract, r.w, room) {
+				c.put(r.x, ly, l, fgs(subtle), lim)
+				ly++
+			}
+		}
+	}
+
+	if len(notes) > 0 {
+		x := c.put(r.x, notesAt, strings.ToUpper("your notes"), fgb(muted), lim)
+		for x++; x < lim; x++ {
+			c.put(x, notesAt, "─", fgs(overlay), lim)
+		}
+		for i, l := range notes {
+			c.put(r.x, notesAt+2+i, l, fgs(text), lim)
+		}
+	}
+
+	y = filedAt - 1
+	if filedAt > y {
+		section(c, r, filedAt, "filed in")
+		names := projectsOf(it)
+		if len(names) == 0 {
+			c.put(r.x, filedAt+2, "no project yet — press a to attach it here", fgs(muted), lim)
+		} else {
+			x := c.put(r.x, filedAt+2, g.folder+" ", fgs(gold), lim)
+			c.put(x, filedAt+2, clipText(strings.Join(names, "  "), lim-x), fgs(gold), lim)
+		}
+	}
+	return img
 }
 
-// ── status ──────────────────────────────────────────────────────────────────
+// ── status bar ──────────────────────────────────────────────────────────────
 
-// drawStatus is the bottom bar: a mode badge, the keys that apply here, and
-// your position in the list.
-func (b *browser) drawStatus() {
-	if b.confirm != "" {
-		line(renderRow([]seg{
-			plain(" "+gWarn()+" ", love),
-			plain(b.confirm, text),
-			plain("   y / n", muted),
-		}, 0, nil))
-		return
-	}
-	if b.status != "" {
-		line(renderRow([]seg{
-			plain(" "+gCheck()+" ", foam),
-			plain(b.status, subtle),
-		}, 0, nil))
-		return
-	}
+// drawStatus is the bottom bar, yazi-style: a mode pill joined to a count
+// pill on the left, and the search, the sort and your position on the right.
+func (b *browser) drawStatus(c *canvas) {
+	g := b.g()
+	y := c.h - 1
 
-	var mode string
-	var modeColour hue
+	mode, mh := "HOME", rose
 	switch b.loc {
-	case paneRoot:
-		mode, modeColour = " HOME ", rose
 	case paneInbox:
-		mode, modeColour = " INBOX ", foam
+		mode, mh = "INBOX", foam
 	case paneProjects:
-		mode, modeColour = " PROJECTS ", gold
+		mode, mh = "PROJECTS", gold
 	case paneProject:
-		mode, modeColour = " "+strings.ToUpper(clip(filepath.Base(b.scope), 12))+" ", gold
+		mode, mh = strings.ToUpper(clipText(filepath.Base(b.scope), 16)), iris
+	}
+	switch {
+	case b.confirm != "" && b.loc == paneProject:
+		mode, mh = "REMOVE", love
+	case b.confirm != "":
+		mode, mh = "FORGET", love
+	case b.typing:
+		mode, mh = "FIND", iris
 	}
 
-	var keys []string
+	count := plural(b.rowCount(), "paper")
 	switch b.loc {
 	case paneRoot:
-		keys = []string{"jk", "l enter", "/ find"}
+		count = plural(len(b.all), "paper")
 	case paneProjects:
-		keys = []string{"jk", "l enter", "h back", "/ find"}
-	default:
-		keys = []string{"jk", "l open", "h back", "/ find", "a attach", "y bib", "t cite", "d forget"}
+		count = plural(len(b.projects), "project")
 	}
+	b.mu.RLock()
+	if b.loaded < len(b.all) {
+		count += fmt.Sprintf("  indexing %d/%d", b.loaded, len(b.all))
+	}
+	b.mu.RUnlock()
 
-	pos := ""
+	x := c.put(1, y, g.capL, fgs(mh), c.w)
+	x = c.put(x, y, " "+mode+" ", onb(baseC, mh), c.w)
+	x = c.put(x, y, g.join, on(mh, highlight), c.w)
+	x = c.put(x, y, " "+count+" ", on(text, highlight), c.w)
+	x = c.put(x, y, g.capR, fgs(highlight), c.w)
+	x += 2
+
+	// Right side, built first so the message knows how much room it has.
+	type part struct {
+		s  string
+		st style
+	}
+	var right []part
+	if b.query != "" || b.typing {
+		q := b.query
+		if b.typing {
+			q += "▏"
+		}
+		right = append(right, part{g.search + " " + q + "   ", fgs(love)})
+	}
+	right = append(right, part{g.sort + " " + sortNames[b.sort] + "   ", fgs(muted)})
+	right = append(right, part{"? help   ", fgs(muted)})
+	pos := " 0/0 "
 	if n := b.rowCount(); n > 0 {
-		pos = fmt.Sprintf("%d/%d", b.cursor+1, n)
+		pos = fmt.Sprintf(" %d/%d ", b.cursor+1, n)
+	}
+	rw := textWidth(g.capL + pos + g.capR)
+	for _, p := range right {
+		rw += textWidth(p.s)
+	}
+	rx := c.w - 1 - rw
+
+	// The message: a confirmation, the result of the last action, or the name
+	// of what is under the cursor.
+	msgLimit := rx - 2
+	switch {
+	case b.confirm != "":
+		c.put(x, y, clipText(b.confirm+"   y / n", msgLimit-x), fgs(text), msgLimit)
+	case b.status != "":
+		icon, h := g.check, foam
+		if b.statusBad {
+			icon, h = g.warn, love
+		}
+		nx := c.put(x, y, icon+" ", fgs(h), msgLimit)
+		c.put(nx, y, clipText(b.status, msgLimit-nx), fgs(subtle), msgLimit)
+	default:
+		if it := b.current(); it != nil && it.e.Authors != "" {
+			c.put(x, y, clipText(it.e.Authors, msgLimit-x), fgs(muted), msgLimit)
+		}
 	}
 
-	hint := strings.Join(keys, "  "+glyph("·", "-")+"  ")
-	for len(keys) > 2 && len([]rune(mode))+len([]rune(hint))+len(pos)+6 > b.w {
-		keys = keys[:len(keys)-1]
-		hint = strings.Join(keys, "  "+glyph("·", "-")+"  ")
+	if rx > x {
+		for _, p := range right {
+			rx = c.put(rx, y, p.s, p.st, c.w)
+		}
+		rx = c.put(rx, y, g.capL, fgs(mh), c.w)
+		rx = c.put(rx, y, pos, onb(baseC, mh), c.w)
+		c.put(rx, y, g.capR, fgs(mh), c.w)
 	}
-	gap := maxInt(1, b.w-len([]rune(mode))-len([]rune(hint))-len(pos)-3)
-
-	line(" " + base().boldOn(modeColour, mode) +
-		renderRow([]seg{
-			plain(" "+hint, muted),
-			plain(strings.Repeat(" ", gap), muted),
-			plain(pos, subtle),
-		}, 0, nil))
 }
 
-// base is the darkest surface, used as text on a coloured badge.
-func base() hue { return hue{0x19, 0x17, 0x24, 233} }
+// ── help ────────────────────────────────────────────────────────────────────
 
-// ── helpers ─────────────────────────────────────────────────────────────────
+var helpKeys = [][2]string{
+	{"j k  ↑ ↓", "move"},
+	{"l  →  ⏎", "go in · open the PDF"},
+	{"h  ←", "go back"},
+	{"g  G", "top · bottom"},
+	{"1  2  tab", "inbox · projects"},
+	{"/", "search  tag: author: year:>"},
+	{"esc", "clear search · back"},
+	{"s", "cycle sort"},
+	{"o", "open the PDF"},
+	{"p", "show or hide the first page"},
+	{"a", "attach to this directory"},
+	{"y", "copy BibTeX"},
+	{"t", "copy title and authors"},
+	{"b", "copy abstract"},
+	{"n", "edit notes"},
+	{"e", "edit info.yaml"},
+	{"d", "remove from project · forget"},
+	{"ctrl-d ctrl-u", "half a page"},
+	{"R", "reload from disk"},
+	{"q", "quit"},
+}
+
+// drawHelp is a floating panel. It is the one place a large surface is
+// painted, because a modal needs to read as in front of everything else.
+func (b *browser) drawHelp(c *canvas) {
+	w, h := 50, len(helpKeys)+4
+	if w > c.w-4 {
+		w = c.w - 4
+	}
+	if h > c.h-2 {
+		h = c.h - 2
+	}
+	x0, y0 := (c.w-w)/2, (c.h-h)/2
+
+	panel := style{fg: text, bg: surfaceC, hasFg: true, hasBg: true}
+	edge := style{fg: rose, bg: surfaceC, hasFg: true, hasBg: true}
+	for y := 0; y < h; y++ {
+		c.fill(x0, y0+y, w, panel)
+	}
+	c.put(x0, y0, "╭"+strings.Repeat("─", w-2)+"╮", edge, x0+w)
+	for y := 1; y < h-1; y++ {
+		c.put(x0, y0+y, "│", edge, x0+w)
+		c.put(x0+w-1, y0+y, "│", edge, x0+w)
+	}
+	c.put(x0, y0+h-1, "╰"+strings.Repeat("─", w-2)+"╯", edge, x0+w)
+	title := " keys "
+	c.put(x0+(w-len(title))/2, y0, title, style{fg: rose, bg: surfaceC, hasFg: true, hasBg: true, bold: true}, x0+w)
+
+	for i, kv := range helpKeys {
+		y := y0 + 2 + i
+		if y >= y0+h-1 {
+			break
+		}
+		c.put(x0+3, y, kv[0], style{fg: gold, bg: surfaceC, hasFg: true, hasBg: true, bold: true}, x0+w-1)
+		c.put(x0+16, y, clipText(kv[1], w-19), style{fg: subtle, bg: surfaceC, hasFg: true, hasBg: true}, x0+w-1)
+	}
+}
+
+// ── text helpers ────────────────────────────────────────────────────────────
 
 func wrapLines(s string, width, maxLines int) []string {
 	if maxLines < 1 || width < 4 {
@@ -585,44 +839,35 @@ func wrapLines(s string, width, maxLines int) []string {
 	words := strings.Fields(s)
 	var out []string
 	cur := ""
-	for _, w := range words {
+	cut := false
+	for i, w := range words {
 		switch {
 		case cur == "":
 			cur = w
-		case len([]rune(cur))+1+len([]rune(w)) <= width:
+		case textWidth(cur)+1+textWidth(w) <= width:
 			cur += " " + w
 		default:
 			out = append(out, cur)
 			cur = w
 			if len(out) == maxLines {
-				break
+				cut = i < len(words)
+				cur = ""
 			}
+		}
+		if len(out) == maxLines {
+			break
 		}
 	}
 	if len(out) < maxLines && cur != "" {
 		out = append(out, cur)
 	}
-	if len(out) == maxLines && len(words) > 0 {
-		out[len(out)-1] = clip(out[len(out)-1]+" …", width)
+	if cut && len(out) > 0 {
+		out[len(out)-1] = clipText(out[len(out)-1]+" …", width)
+	}
+	for i := range out {
+		out[i] = clipText(out[i], width)
 	}
 	return out
-}
-
-// visibleLen counts cells, ignoring the escape sequences colour adds.
-func visibleLen(s string) int {
-	n, inEsc := 0, false
-	for _, r := range s {
-		switch {
-		case r == '\x1b':
-			inEsc = true
-		case inEsc && r == 'm':
-			inEsc = false
-		case inEsc:
-		default:
-			n++
-		}
-	}
-	return n
 }
 
 func maxInt(a, b int) int {
@@ -632,33 +877,137 @@ func maxInt(a, b int) int {
 	return b
 }
 
-// elideLeft shortens a path from the front, because the last components tell
-// you which project this is.
-func elideLeft(p string, width int) string {
-	if len(p) <= width || width < 8 {
+// previewProject shows a project's shelf: where it is, whether its
+// contents.md exists, which tags its papers carry, and the papers themselves.
+func (b *browser) previewProject(c *canvas, r rect, pr project) {
+	g := b.g()
+	lim := r.x + r.w
+	icon, h := g.folder, gold
+	if pr.dir == b.cwd {
+		icon, h = g.here, rose
+	}
+	x := c.put(r.x, r.y, icon+" ", fgs(h), lim)
+	x = c.put(x, r.y, filepath.Base(pr.dir), fgb(text), lim)
+	if pr.dir == b.cwd {
+		c.put(x+2, r.y, "you are here", fgs(rose), lim)
+	}
+	c.put(r.x, r.y+1, elidePath(tildeHome(pr.dir), r.w), fgs(muted), lim)
+
+	y := r.y + 3
+	shelf := shelfOf(pr.dir)
+	x = c.put(r.x, y, g.shelf+"  ", fgs(pine), lim)
+	c.put(x, y, elidePath(tildeHome(shelf)+string(filepath.Separator), lim-x), fgs(pine), lim)
+	y++
+	contents := filepath.Join(contentsDir(pr.dir), "contents.md")
+	x = c.put(r.x, y, g.page+"  ", fgs(foam), lim)
+	if isFile(contents) {
+		c.put(x, y, "contents.md", fgs(foam), lim)
+	} else {
+		c.put(x, y, "no contents.md yet", fgs(muted), lim)
+	}
+	y++
+	x = c.put(r.x, y, g.pdf+"  ", fgs(love), lim)
+	c.put(x, y, plural(pr.count, "paper"), fgs(subtle), lim)
+	y += 2
+
+	items := b.papersIn(pr.dir)
+	tagCount := map[string]int{}
+	var tags []string
+	for _, it := range items {
+		for _, t := range it.e.Tags {
+			if tagCount[t] == 0 {
+				tags = append(tags, t)
+			}
+			tagCount[t]++
+		}
+	}
+	if len(tags) > 0 {
+		section(c, r, y, "tags")
+		y += 2
+		x = r.x
+		for _, t := range tags {
+			w := textWidth(t) + 4
+			if x+w > lim {
+				y++
+				x = r.x
+			}
+			x = c.put(x, y, g.capL, fgs(overlay), lim)
+			x = c.put(x, y, "#"+t, on(iris, overlay), lim)
+			x = c.put(x, y, g.capR, fgs(overlay), lim) + 1
+		}
+		y += 2
+	}
+
+	section(c, r, y, "papers")
+	y += 2
+	for _, it := range items {
+		if y >= r.y+r.h {
+			break
+		}
+		x := c.put(r.x, y, g.pdf+" ", fgs(love), lim)
+		yr := ""
+		if it.e.Year > 0 {
+			yr = fmt.Sprint(it.e.Year)
+		}
+		c.put(x, y, clipText(it.e.Title, lim-x-len(yr)-2), fgs(subtle), lim)
+		if yr != "" {
+			c.put(lim-len(yr), y, yr, fgs(gold), lim)
+		}
+		y++
+	}
+}
+
+// notesFor returns the first lines you wrote in this paper's notes.md, from
+// the project you are inside, else the one you launched from, else any.
+func (b *browser) notesFor(it *item, max int) []string {
+	var pick string
+	for _, u := range it.e.UsedIn {
+		d := projectOf(u)
+		if d == b.scope || (pick == "" && d == b.cwd) {
+			pick = u
+		}
+	}
+	if pick == "" && len(it.e.UsedIn) > 0 {
+		pick = it.e.UsedIn[0]
+	}
+	if pick == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(pick, "notes.md"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for i, l := range strings.Split(string(raw), "\n") {
+		t := strings.TrimSpace(l)
+		if t == "" || (i == 0 && strings.HasPrefix(t, "# ")) {
+			continue
+		}
+		out = append(out, t)
+		if len(out) == max {
+			break
+		}
+	}
+	return out
+}
+
+// elidePath shortens a path from the front: the last components are the ones
+// that say which project it is.
+func elidePath(p string, width int) string {
+	if textWidth(p) <= width || width < 8 {
 		return p
 	}
 	parts := strings.Split(p, string(filepath.Separator))
 	for i := 1; i < len(parts); i++ {
-		cand := glyph("…", "...") + string(filepath.Separator) +
-			strings.Join(parts[i:], string(filepath.Separator))
-		if len(cand) <= width {
+		cand := "…" + string(filepath.Separator) + strings.Join(parts[i:], string(filepath.Separator))
+		if textWidth(cand) <= width {
 			return cand
 		}
 	}
-	return glyph("…", "...") + p[len(p)-width+1:]
+	return clipText(p, width)
 }
 
-func at(xs []string, i int) string {
-	if i < len(xs) {
-		return xs[i]
-	}
-	return ""
-}
-
-func padTo(s string, width int) string {
-	if n := visibleLen(s); n < width {
-		return s + strings.Repeat(" ", width-n)
-	}
-	return s
+func isFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && !fi.IsDir()
 }

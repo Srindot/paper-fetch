@@ -171,8 +171,14 @@ func cmdStatus(args []string) error {
 	return nil
 }
 
-// localPapers lists paper directories directly inside dir.
+// localPapers lists the papers filed in a project: on its shelf, and any filed
+// directly in it before the shelf existed.
 func localPapers(dir string) []*paper.Paper {
+	out := papersDirectlyIn(shelfOf(dir))
+	return append(out, papersDirectlyIn(projectRoot(dir))...)
+}
+
+func papersDirectlyIn(dir string) []*paper.Paper {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
