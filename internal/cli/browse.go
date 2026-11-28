@@ -128,9 +128,11 @@ func cmdBrowse(args []string) error {
 		b.all = append(b.all, it)
 	}
 	b.buildProjects()
+	// Open in the inbox: it is what you came to look at. The two roots stay in
+	// the left column, so the other one is a keypress away.
+	b.loc = paneInbox
 	if q := strings.Join(args, " "); q != "" {
 		b.query = q
-		b.loc = paneInbox
 	}
 	b.refilter()
 

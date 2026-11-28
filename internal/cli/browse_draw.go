@@ -281,6 +281,16 @@ func (b *browser) highlightMatches(c *canvas, x, y int, shown string, hovered bo
 func (b *browser) drawParent(c *canvas, r rect) {
 	g := b.g()
 	switch b.loc {
+	case paneRoot:
+		// The roots always live on the left. At the top level the cursor is
+		// here, so they get the live pill.
+		for i, name := range rootNames {
+			icon, h, n := g.inbox, foam, len(b.all)
+			if i == 1 {
+				icon, h, n = g.projects, gold, len(b.projects)
+			}
+			b.entry(c, r, r.y+i, icon, h, name, fmt.Sprint(n), muted, i == b.cursor, true)
+		}
 	case paneInbox, paneProjects:
 		for i, name := range rootNames {
 			icon, h, n := g.inbox, foam, len(b.all)
@@ -307,6 +317,10 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 	g := b.g()
 	switch b.loc {
 	case paneRoot:
+		if left, _, _ := b.panes(); left.w > 0 {
+			b.drawRootContents(c, r)
+			return
+		}
 		for i, name := range rootNames {
 			icon, h, n := g.inbox, foam, len(b.all)
 			if i == 1 {
@@ -1010,4 +1024,42 @@ func elidePath(p string, width int) string {
 func isFile(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && !fi.IsDir()
+}
+
+// drawRootContents previews the highlighted root in the middle column: its
+// papers or its projects, unselected, so you can see what l will open.
+func (b *browser) drawRootContents(c *canvas, r rect) {
+	g := b.g()
+	if b.cursor == 1 {
+		if len(b.projects) == 0 {
+			b.emptyState(c, r, g.folder, "No project holds a paper yet", "")
+			return
+		}
+		for i, pr := range b.projects {
+			if i >= r.h {
+				break
+			}
+			icon, h, meta := g.folder, gold, fmt.Sprint(pr.count)
+			if pr.dir == b.cwd {
+				icon, h, meta = g.here, rose, "here  "+meta
+			}
+			b.entry(c, r, r.y+i, icon, h, filepath.Base(pr.dir), meta, muted, false, false)
+		}
+		return
+	}
+	if len(b.all) == 0 {
+		b.emptyState(c, r, g.inbox, "The inbox is empty", "run fetchpaper serve, then save from your browser")
+		return
+	}
+	for i, idx := range b.shown {
+		if i >= r.h {
+			break
+		}
+		it := b.all[idx]
+		meta := ""
+		if names := projectsOf(it); len(names) > 0 {
+			meta = strings.Join(names, " ")
+		}
+		b.entry(c, r, r.y+i, g.pdf, love, it.e.Title, meta, pine, false, false)
+	}
 }
