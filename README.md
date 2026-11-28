@@ -85,6 +85,49 @@ leave it in the inbox and decide later.
             ✓ ~/thesis/ch3  #aerodynamics #welding
 ```
 
+**Browse.** `fetchpaper` with no arguments opens the inbox — everything you
+own, with a detail panel for whatever is highlighted.
+
+```
+  fetchpaper · inbox                                      24 papers
+    helicopter
+  ──────────────────────────────────────────────────────────────────
+▌ Principles of helicopter aerodynamics. J.G. Leishman…       2000
+    Stewart Houston  #aerodynamics
+  Numerical Analysis of Glauert Inflow Formula for Single…     2023
+    Marjan Dodic et al.  #aerodynamics
+  ──────────────────────────────────────────────────────────────────
+  arXiv:2408.15857
+  This study presents a detailed analysis of the YOLOv8 object…
+  in ~/thesis/ch3
+  ──────────────────────────────────────────────────────────────────
+  ↑↓ move  / search  ⏎ open  a attach  y bibtex  t cite  d delete  q quit
+```
+
+| key | does |
+|---|---|
+| `↑` `↓` or `j` `k` | move · `g` / `G` jump to the ends |
+| `/` | search — `esc` leaves it, `ctrl-u` clears |
+| `⏎` | **open the PDF** in your viewer |
+| `a` | attach to the directory you launched from |
+| `y` | copy the BibTeX entry |
+| `t` | copy "Title — Authors" |
+| `b` | copy the abstract |
+| `d` | forget from the inbox, after confirming |
+| `q` | quit |
+
+Search is fuzzy over title, authors, journal and tags, **and over the full
+text**, which is loaded in the background so the browser is usable immediately
+and deepens as it goes. Metadata hits outrank body hits, so a title match beats
+a word buried on page nine. Field filters share the same box:
+
+```
+fetchpaper inbox "tag:vision author:ho year:>2020 diffusion"
+```
+
+`tag:` `author:` `type:` and `year:` (with `>` or `<`) are exact; everything
+else is fuzzy. Piping the output falls back to a plain list.
+
 **Attach.** A paper in the inbox is attached to a project by naming it:
 
 ```bash

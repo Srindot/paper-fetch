@@ -250,15 +250,38 @@ func saveOneItem(t *testing.T, hs *harness, sessionID string) {
 	}
 }
 
+// attach reproduces exactly what itemSaver_background.js sends:
+//
+//	queryString: `sessionID=${sessionID}`
+//	headers: { "Content-Type": mimeType, "X-Metadata": {id, url, contentType,
+//	           parentItemID, title} }
+//	body:    the raw ArrayBuffer
+//
+// Note what is NOT there: the session id never appears in X-Metadata. An
+// earlier version of this test invented that shape and passed against a server
+// that only understood the invention.
 func attach(t *testing.T, hs *harness, sessionID, parent, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	meta, _ := json.Marshal(attachmentMetadata{
-		SessionID: sessionID, ParentItemID: parent,
-		Title: "Full Text PDF", ContentType: "application/pdf",
+	meta, _ := json.Marshal(map[string]string{
+		"id":           "att1",
+		"url":          "https://example.org/paper.pdf",
+		"contentType":  "application/pdf",
+		"parentItemID": parent,
+		"title":        "=?UTF-8?Q?Full_Text_PDF?=",
 	})
-	return hs.post("/connector/saveAttachment", []byte(body), map[string]string{
-		"X-Metadata": string(meta),
+	return hs.post("/connector/saveAttachment?sessionID="+sessionID, []byte(body), map[string]string{
+		"Content-Type": "application/pdf",
+		"X-Metadata":   string(meta),
 	})
+}
+
+func TestAttachmentTitleIsDecoded(t *testing.T) {
+	if got := decodeWord("=?UTF-8?Q?Full_Text_PDF?="); got != "Full Text PDF" {
+		t.Errorf("decodeWord = %q, want %q", got, "Full Text PDF")
+	}
+	if got := decodeWord("plain title"); got != "plain title" {
+		t.Errorf("decodeWord mangled an unencoded title: %q", got)
+	}
 }
 
 func TestCompleteCaptureIsFiled(t *testing.T) {
@@ -268,8 +291,12 @@ func TestCompleteCaptureIsFiled(t *testing.T) {
 		t.Fatal("nothing may be filed before the document arrives")
 	}
 
-	if w := attach(t, hs, "s1", "item-a", pdfBytes); w.Code != http.StatusCreated {
+	w := attach(t, hs, "s1", "item-a", pdfBytes)
+	if w.Code != http.StatusCreated {
 		t.Fatalf("saveAttachment code = %d, want 201", w.Code)
+	}
+	if w.Body.Len() != 0 {
+		t.Errorf("Zotero answers a bare 201; we sent a body: %q", w.Body.String())
 	}
 
 	if len(hs.filed) != 1 {

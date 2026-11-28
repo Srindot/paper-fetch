@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -428,17 +429,18 @@ func (s *Server) saveAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 	if !looksLikePDF(staged) {
 		os.Remove(staged)
-		s.emit(Event{Kind: EventRejected, Title: meta.Title,
+		s.emit(Event{Kind: EventRejected, Title: decodeWord(meta.Title),
 			Detail: "the file received was not a PDF"})
 		httpError(w, http.StatusBadRequest, "NOT_A_PDF")
 		return
 	}
 
 	sess.attach(meta.ParentItemID, staged)
-	s.emit(Event{Kind: EventAttached, Title: meta.Title, Bytes: n})
+	s.emit(Event{Kind: EventAttached, Title: decodeWord(meta.Title), Bytes: n})
 
 	s.finish(sess)
-	writeJSON(w, http.StatusCreated, map[string]any{})
+	// Zotero answers a bare 201 with no body; match it.
+	w.WriteHeader(http.StatusCreated)
 }
 
 type updateSessionRequest struct {
@@ -584,6 +586,19 @@ func displayAuthors(p *paper.Paper) string {
 		return ""
 	}
 	return p.AuthorLine()
+}
+
+// decodeWord unwraps the RFC 2047 encoding the extension applies to attachment
+// titles, so the terminal shows "Full Text PDF" rather than =?UTF-8?Q?...?=.
+func decodeWord(s string) string {
+	if !strings.HasPrefix(s, "=?") {
+		return s
+	}
+	dec := new(mime.WordDecoder)
+	if out, err := dec.DecodeHeader(s); err == nil {
+		return out
+	}
+	return s
 }
 
 func readJSON(r *http.Request, v any) error {

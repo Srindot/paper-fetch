@@ -18,18 +18,10 @@ func Root() string {
 	if v := os.Getenv("FETCHPAPER_LIBRARY"); v != "" {
 		return v
 	}
-	root := filepath.Join(dataHome(), "fetchpaper", "inbox")
-
-	// Papers added before the inbox took over from the library live one
-	// directory across. Read them where they are rather than appearing to
-	// have lost them.
-	if _, err := os.Stat(root); err != nil {
-		legacy := filepath.Join(dataHome(), "fetchpaper", "library")
-		if _, err := os.Stat(legacy); err == nil {
-			return legacy
-		}
-	}
-	return root
+	// No fallback to the old "library" directory. Anything there predates this
+	// design and is not worth carrying forward; point FETCHPAPER_LIBRARY at it
+	// deliberately if you ever want it back.
+	return filepath.Join(dataHome(), "fetchpaper", "inbox")
 }
 
 // IndexPath is the cache that makes search fast. Deleting it loses nothing.

@@ -21,7 +21,8 @@ func usage() string {
 		d("usage: fetchpaper <command> [arguments]") + "\n\n" +
 		h("  capture") + "\n" +
 		"    " + c("serve") + d("                     listen for captures from the browser") + "\n" +
-		"    " + c("inbox") + d(" [terms]             browse everything you own (also: no arguments)") + "\n" +
+		"    " + c("inbox") + d(" [terms]             browse everything you own — also: no arguments") + "\n" +
+		d("                              ⏎ open · a attach · y bibtex · t cite · / search") + "\n" +
 		"    " + c("add") + d(" <terms>               attach a paper from the inbox to this directory") + "\n" +
 		"    " + c("add") + d(" <url|doi|arxiv|file>  acquire one directly, then attach it") + "\n\n" +
 		h("  read") + "\n" +
