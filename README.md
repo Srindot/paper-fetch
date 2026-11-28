@@ -85,40 +85,35 @@ leave it in the inbox and decide later.
             ✓ ~/thesis/ch3  #aerodynamics #welding
 ```
 
-**Browse.** `fetchpaper` with no arguments opens the browser: three columns,
-laid out the way a file manager does it — what contains you, what you are in,
-and what is under the cursor.
+**Browse.** `fetchpaper` with no arguments opens the browser: three columns —
+what contains you, what you are in, and what is under the cursor.
 
 ```
-  fetchpaper  ›  inbox                                             24 papers
-  ──────────────────────────────────────────────────────────────────────────
-  ▌ inbox      │ ▌ Deep Residual Learning for…  ch3 │ Deep Residual Learning
-    projects   │   Denoising Diffusion Probabi… ch3 │ for Image Recognition
-               │   Reinforcement learning in r…     │ Kaiming He, Xiangyu…
-               │   Autogenous welding in airpl… ch4 │ 2016  ·  preprint
-               │                                    │ #vision
-               │                                    │
-               │                                    │ Deeper neural networks
-               │                                    │ are more difficult to…
-               │                                    │
-               │                                    │ in ch3
-  ──────────────────────────────────────────────────────────────────────────
-  jk move   l open   h back   / search   a attach   y bibtex   t cite   …
+ inbox › Deep Residual Learning for Image Recognition
+
+   inbox          ▪ Deep Residual Learning for…  ch3    Deep Residual Learning
+   projects       ▪ Denoising Diffusion Probab…  ch3    for Image Recognition
+                  ▪ Reinforcement learning in …
+                  ▪ Autogenous welding in airp…  ch4    Kaiming He, Xiangyu Zhang,
+                                                        Shaoqing Ren, Jian Sun
+                                                        2016  ·  preprint
+                                                        arXiv:1512.03385
+                                                        #vision
+
+                                                        Deeper neural networks are
+                                                        more difficult to train…
+
+                                                        in ch3
+
+  INBOX  jk · l open · h back · / find · a attach · y bib · t cite      1/24
 ```
 
 Two things live at the top: **inbox** and **projects**. Open `projects` and the
-directory you are standing in comes first, marked `•`; open one of them and you
-see its shelf.
-
-```
-  fetchpaper  ›  projects  ›  ch3
-  ──────────────────────────────────────────────────────────────────────────
-  ▌ ch3        │ ▌ Autogenous welding in airpl…     │ Autogenous welding in
-    ch4        │                                    │ airplane construction
-```
+directory you are standing in comes first, marked in rose; open one of those
+and you see its shelf.
 
 In the inbox column each paper carries, in small, the projects it is filed in —
-so you can see what is already cited where without opening anything.
+so you can see what is cited where without opening anything.
 
 | key | does |
 |---|---|
@@ -134,8 +129,10 @@ so you can see what is already cited where without opening anything.
 | `d` | forget from the inbox, after confirming |
 | `q` | quit |
 
-Nothing paints a background, so a transparent terminal stays transparent; the
-cursor is a left bar and added weight rather than a highlight block.
+The palette is [Rosé Pine](https://rosepinetheme.com) throughout — foam for the
+inbox and identifiers, gold for projects and years, iris for tags, pine for
+where a paper is filed. The only background ever painted is the bar under the
+cursor, so a transparent terminal stays transparent everywhere else.
 
 Search is fuzzy over title, authors, journal and tags, **and over the full
 text**, loaded in the background so the browser is usable immediately and

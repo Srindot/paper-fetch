@@ -27,7 +27,38 @@ var (
 	text   = hue{0xe0, 0xde, 0xf4, 189} // primary text
 	subtle = hue{0x90, 0x8c, 0xaa, 103} // secondary text
 	muted  = hue{0x6e, 0x6a, 0x86, 60}  // tertiary text, separators
+
+	// Surfaces. These are the only colours ever painted as a background, and
+	// only on the row under the cursor — a selection bar reads instantly where
+	// a coloured glyph does not. Everything else stays transparent, so the
+	// terminal's own background still shows through.
+	overlay   = hue{0x26, 0x23, 0x3a, 235} // the inactive column's cursor
+	highlight = hue{0x40, 0x3d, 0x52, 238} // the active column's cursor
 )
+
+// on paints s with a foreground and a background together.
+func (h hue) on(bg hue, s string) string {
+	switch colourMode {
+	case modeTrue:
+		return fmt.Sprintf("\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm%s\x1b[0m",
+			h.r, h.g, h.b, bg.r, bg.g, bg.b, s)
+	case mode256:
+		return fmt.Sprintf("\x1b[38;5;%d;48;5;%dm%s\x1b[0m", h.x256, bg.x256, s)
+	}
+	return s
+}
+
+// boldOn is the same, with weight.
+func (h hue) boldOn(bg hue, s string) string {
+	switch colourMode {
+	case modeTrue:
+		return fmt.Sprintf("\x1b[1;38;2;%d;%d;%d;48;2;%d;%d;%dm%s\x1b[0m",
+			h.r, h.g, h.b, bg.r, bg.g, bg.b, s)
+	case mode256:
+		return fmt.Sprintf("\x1b[1;38;5;%d;48;5;%dm%s\x1b[0m", h.x256, bg.x256, s)
+	}
+	return s
+}
 
 // colourMode is resolved once, from the environment.
 //
@@ -106,6 +137,10 @@ func tagged(s string) string    { return iris.paint(s) }
 func path(s string) string      { return pine.paint(s) }
 func year(s string) string      { return gold.paint(s) }
 func accent(s string) string    { return rose.paint(s) }
+func title(s string) string     { return text.paint(s) }
+func author(s string) string    { return subtle.paint(s) }
+func ident(s string) string     { return foam.paint(s) }
+func folder(s string) string    { return gold.paint(s) }
 
 // Glyphs degrade to ASCII when the locale is not UTF-8, so output stays
 // readable over a plain ssh session.

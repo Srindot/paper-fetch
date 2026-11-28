@@ -434,12 +434,25 @@ func (b *browser) size() {
 	b.w, b.h = w, h
 }
 
-// listRows is how many rows the columns get. draw() spends one blank line, two
-// on the header, and two on the footer, so the rest is ours.
+// listRows is how many rows the columns get. draw() spends two lines on the
+// header, one blank before the status bar, and one on the bar itself.
 func (b *browser) listRows() int {
-	n := b.h - 6
+	n := b.h - 5
 	if n < 3 {
 		n = 3
 	}
 	return n
+}
+
+// scroll keeps the cursor inside the visible window.
+func (b *browser) scroll(rows int) {
+	if b.cursor < b.offset {
+		b.offset = b.cursor
+	}
+	if b.cursor >= b.offset+rows {
+		b.offset = b.cursor - rows + 1
+	}
+	if b.offset < 0 {
+		b.offset = 0
+	}
 }
