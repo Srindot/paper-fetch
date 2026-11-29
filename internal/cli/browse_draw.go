@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -102,32 +104,55 @@ type placement struct {
 }
 
 func (b *browser) draw(c *canvas) *placement {
+	b.hits = b.hits[:0]
+	b.frame = c
 	left, mid, right := b.panes()
 
 	b.drawHeader(c)
 	if left.w > 0 {
 		b.drawParent(c, left)
-		b.separator(c, left.x+left.w+1, left.y, left.h)
+		b.separator(c, left.x+left.w+1, left.y, left.h, -1, -1)
 	}
 	b.drawCurrent(c, mid)
 
 	var img *placement
 	if right.w > 0 {
-		b.separator(c, mid.x+mid.w+1, mid.y, mid.h)
-		img = b.drawPreview(c, right)
+		// The divider after the list doubles as its scrollbar.
+		b.separator(c, mid.x+mid.w+1, mid.y, mid.h, b.offset, b.rowCount())
+		if it := b.current(); b.focus && it != nil {
+			b.drawDetail(c, right, it)
+		} else {
+			img = b.drawPreview(c, right)
+		}
 	}
 	b.drawStatus(c)
 
-	if b.help {
+	switch {
+	case b.help:
 		b.drawHelp(c)
-		return nil // the panel would sit under the image otherwise
+		return nil // a panel would sit under the image otherwise
+	case b.menu != "":
+		b.drawMenu(c)
+		return nil
 	}
 	return img
 }
 
-func (b *browser) separator(c *canvas, x, y, h int) {
+// separator draws a pane divider. Given a list's offset and length it shows
+// a scrollbar thumb in it when the list overflows the pane.
+func (b *browser) separator(c *canvas, x, y, h, offset, total int) {
+	t0, t1 := -1, -1
+	if total > h && h > 2 {
+		size := maxInt(1, h*h/total)
+		t0 = offset * (h - size) / maxInt(1, total-h)
+		t1 = t0 + size
+	}
 	for i := 0; i < h; i++ {
-		c.put(x, y+i, "│", fgs(overlay), x+1)
+		if i >= t0 && i < t1 {
+			c.put(x, y+i, "┃", fgs(rose), x+1)
+		} else {
+			c.put(x, y+i, "│", fgs(overlay), x+1)
+		}
 	}
 }
 
@@ -154,17 +179,26 @@ func (b *browser) drawHeader(c *canvas) {
 	case paneProject:
 		crumb("projects", gold, false)
 		crumb(filepath.Base(b.scope), iris, true)
+	case paneTags:
+		crumb("tags", iris, true)
+	case paneTag:
+		crumb("tags", iris, false)
+		crumb("#"+b.scope, iris, true)
+	}
+	if it := b.current(); b.focus && it != nil {
+		crumb(clipText(it.e.Title, maxInt(10, c.w/3)), text, true)
 	}
 
-	// Right: the two roots as tabs, the active one in a pill.
+	// Right: the three roots as tabs, the active one in a pill.
 	tabs := []struct {
 		key, name string
 		n         int
 		h         hue
 		on        bool
 	}{
-		{"1", "inbox", len(b.all), foam, b.loc == paneInbox},
-		{"2", "projects", len(b.projects), gold, b.loc == paneProjects || b.loc == paneProject},
+		{"gi", "inbox", len(b.all), foam, b.rootFor() == 0 && b.loc != paneRoot},
+		{"gp", "projects", len(b.projects), gold, b.rootFor() == 1 && b.loc != paneRoot},
+		{"gt", "tags", len(b.tags), iris, b.rootFor() == 2 && b.loc != paneRoot},
 	}
 	width := 0
 	for _, t := range tabs {
@@ -278,26 +312,32 @@ func (b *browser) highlightMatches(c *canvas, x, y int, shown string, hovered bo
 
 // ── panes ───────────────────────────────────────────────────────────────────
 
+// rootRow draws one of the three roots.
+func (b *browser) rootRow(c *canvas, r rect, i int, hovered, active bool) {
+	g := b.g()
+	icon, h, n := g.inbox, foam, len(b.all)
+	switch i {
+	case 1:
+		icon, h, n = g.projects, gold, len(b.projects)
+	case 2:
+		icon, h, n = g.tag, iris, len(b.tags)
+	}
+	b.entry(c, r, r.y+i, icon, h, rootNames[i], fmt.Sprint(n), muted, hovered, active)
+	b.hits = append(b.hits, hit{r.x, r.x + r.w, r.y + i, "root", i})
+}
+
 func (b *browser) drawParent(c *canvas, r rect) {
 	g := b.g()
 	switch b.loc {
 	case paneRoot:
 		// The roots always live on the left. At the top level the cursor is
 		// here, so they get the live pill.
-		for i, name := range rootNames {
-			icon, h, n := g.inbox, foam, len(b.all)
-			if i == 1 {
-				icon, h, n = g.projects, gold, len(b.projects)
-			}
-			b.entry(c, r, r.y+i, icon, h, name, fmt.Sprint(n), muted, i == b.cursor, true)
+		for i := range rootNames {
+			b.rootRow(c, r, i, i == b.cursor, true)
 		}
-	case paneInbox, paneProjects:
-		for i, name := range rootNames {
-			icon, h, n := g.inbox, foam, len(b.all)
-			if i == 1 {
-				icon, h, n = g.projects, gold, len(b.projects)
-			}
-			b.entry(c, r, r.y+i, icon, h, name, fmt.Sprint(n), muted, i == b.rootCur, false)
+	case paneInbox, paneProjects, paneTags:
+		for i := range rootNames {
+			b.rootRow(c, r, i, i == b.rootFor(), false)
 		}
 	case paneProject:
 		for i, pr := range b.projects {
@@ -310,6 +350,13 @@ func (b *browser) drawParent(c *canvas, r rect) {
 			}
 			b.entry(c, r, r.y+i, icon, h, filepath.Base(pr.dir), "", muted, pr.dir == b.scope, false)
 		}
+	case paneTag:
+		for i, t := range b.tags {
+			if i >= r.h {
+				break
+			}
+			b.entry(c, r, r.y+i, g.tag, iris, t.name, "", muted, t.name == b.scope, false)
+		}
 	}
 }
 
@@ -321,12 +368,8 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 			b.drawRootContents(c, r)
 			return
 		}
-		for i, name := range rootNames {
-			icon, h, n := g.inbox, foam, len(b.all)
-			if i == 1 {
-				icon, h, n = g.projects, gold, len(b.projects)
-			}
-			b.entry(c, r, r.y+i, icon, h, name, fmt.Sprint(n), muted, i == b.cursor, true)
+		for i := range rootNames {
+			b.rootRow(c, r, i, i == b.cursor, true)
 		}
 
 	case paneProjects:
@@ -344,7 +387,22 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 				icon, h = g.here, rose
 				meta = "here  " + meta
 			}
-			b.entry(c, r, r.y+i-b.offset, icon, h, name, meta, muted, i == b.cursor, true)
+			y := r.y + i - b.offset
+			b.entry(c, r, y, icon, h, name, meta, muted, i == b.cursor, true)
+			b.hits = append(b.hits, hit{r.x, r.x + r.w, y, "row", i})
+		}
+
+	case paneTags:
+		if len(b.tags) == 0 {
+			b.emptyState(c, r, g.tag, "No tags yet", "tag papers in the browser popup, or with fetchpaper tag")
+			return
+		}
+		b.scroll(r.h)
+		for i := b.offset; i < len(b.tags) && i < b.offset+r.h; i++ {
+			t := b.tags[i]
+			y := r.y + i - b.offset
+			b.entry(c, r, y, g.tag, iris, t.name, fmt.Sprint(t.count), muted, i == b.cursor, true)
+			b.hits = append(b.hits, hit{r.x, r.x + r.w, y, "row", i})
 		}
 
 	default:
@@ -354,6 +412,8 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 				b.emptyState(c, r, g.search, "Nothing matches", "esc to clear the search")
 			case b.loc == paneProject:
 				b.emptyState(c, r, g.folder, "Nothing filed here", "")
+			case b.loc == paneTag:
+				b.emptyState(c, r, g.tag, "Nothing carries this tag", "")
 			default:
 				b.emptyState(c, r, g.inbox, "The inbox is empty",
 					"run fetchpaper serve, then save from your browser")
@@ -364,24 +424,45 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 		for i := b.offset; i < len(b.shown) && i < b.offset+r.h; i++ {
 			it := b.all[b.shown[i]]
 			meta, metaHue := "", muted
-			if b.loc == paneInbox {
-				if names := projectsOf(it); len(names) > 0 {
-					meta, metaHue = strings.Join(names, " "), pine
-					if textWidth(meta) > r.w/3 {
-						meta = fmt.Sprintf("%d projects", len(names))
-					}
+			if b.loc == paneProject {
+				if it.e.Year > 0 {
+					meta, metaHue = fmt.Sprint(it.e.Year), gold
 				}
-			} else if it.e.Year > 0 {
-				meta, metaHue = fmt.Sprint(it.e.Year), gold
+			} else if names := projectsOf(it); len(names) > 0 {
+				meta, metaHue = strings.Join(names, " "), pine
+				if textWidth(meta) > r.w/3 {
+					meta = fmt.Sprintf("%d projects", len(names))
+				}
+			}
+			if it.e.Rating > 0 {
+				stars := fmt.Sprintf("★%d", it.e.Rating)
+				if meta != "" {
+					meta = stars + "  " + meta
+				} else {
+					meta = stars
+				}
 			}
 			y := r.y + i - b.offset
 			hovered := i == b.cursor
-			nameX := b.entry(c, r, y, g.pdf, love, it.e.Title, meta, metaHue, hovered, true)
+			// The icon's colour is the reading state: to-read iris, reading
+			// gold, read foam, unmarked love.
+			nameX := b.entry(c, r, y, g.pdf, statusHue(it.e.Status), it.e.Title, meta, metaHue, hovered, !b.focus)
+			if b.marks[it.e.LibraryPath] {
+				st := fgb(iris)
+				if hovered {
+					st = onb(baseC, rose)
+					if b.focus {
+						st = onb(iris, highlight)
+					}
+				}
+				c.put(r.x+1, y, "●", st, r.x+r.w)
+			}
 			room := r.x + r.w - 1 - nameX - 1
 			if meta != "" {
 				room -= textWidth(meta) + 2
 			}
 			b.highlightMatches(c, nameX, y, clipText(it.e.Title, room), hovered)
+			b.hits = append(b.hits, hit{r.x, r.x + r.w, y, "row", i})
 		}
 	}
 }
@@ -401,14 +482,23 @@ func (b *browser) drawPreview(c *canvas, r rect) *placement {
 	g := b.g()
 	switch b.loc {
 	case paneRoot:
-		if b.cursor == 0 {
+		switch b.cursor {
+		case 0:
 			b.previewList(c, r, g.inbox, foam, "Inbox", "everything you own", b.allItems())
-		} else {
+		case 1:
 			b.previewProjects(c, r)
+		default:
+			b.previewTags(c, r)
 		}
 	case paneProjects:
 		if b.cursor < len(b.projects) {
 			b.previewProject(c, r, b.projects[b.cursor])
+		}
+	case paneTags:
+		if b.cursor < len(b.tags) {
+			t := b.tags[b.cursor]
+			b.previewList(c, r, g.tag, iris, "#"+t.name, plural(t.count, "paper")+" carry this tag",
+				b.papersTagged(t.name))
 		}
 	default:
 		if it := b.current(); it != nil {
@@ -508,6 +598,12 @@ func (b *browser) previewPaper(c *canvas, r rect, it *item) *placement {
 			if rows >= 4 {
 				col := r.x + (r.w-cols)/2
 				img = &placement{path: th.path, row: y + 1, col: col + 1, rows: rows}
+				// The cells under the page carry its PDF, so clicking the
+				// picture opens the paper.
+				pdfLink := style{}.linked(fileURL(filepath.Join(it.e.LibraryPath, "paper.pdf")))
+				for yy := y; yy < y+rows; yy++ {
+					c.fill(col, yy, cols, pdfLink)
+				}
 				y += rows + 1
 			}
 		} else {
@@ -517,8 +613,9 @@ func (b *browser) previewPaper(c *canvas, r rect, it *item) *placement {
 		}
 	}
 
+	titleSt := fgb(text).linked(fileURL(filepath.Join(it.e.LibraryPath, "paper.pdf")))
 	for _, l := range wrapLines(it.e.Title, r.w, 3) {
-		c.put(r.x, y, l, fgb(text), lim)
+		c.put(r.x, y, l, titleSt, lim)
 		y++
 	}
 	y++
@@ -534,6 +631,18 @@ func (b *browser) previewPaper(c *canvas, r rect, it *item) *placement {
 			c.put(r.x+3, y, l, fgs(vh), lim)
 			y++
 		}
+	}
+	// link draws a clickable line: a hyperlink the terminal understands, and
+	// a target for a mouse click either way.
+	link := func(icon string, label, url string) {
+		if y >= r.y+r.h {
+			return
+		}
+		c.put(r.x, y, icon, fgs(foam), lim)
+		st := fgs(foam).linked(url)
+		st.under = true
+		c.put(r.x+3, y, clipText(label, r.w-3), st, lim)
+		y++
 	}
 
 	field(g.users, iris, it.e.Authors, subtle, 2)
@@ -573,22 +682,47 @@ func (b *browser) previewPaper(c *canvas, r rect, it *item) *placement {
 			field(" ", pine, strings.Join(pub, " · "), muted, 1)
 		}
 	}
-	switch {
-	case it.e.ArxivID != "" && it.e.DOI != "":
-		field(g.link, foam, "arXiv:"+it.e.ArxivID+"  ·  doi:"+it.e.DOI, foam, 1)
-	case it.e.ArxivID != "":
-		field(g.link, foam, "arXiv:"+it.e.ArxivID, foam, 1)
-	case it.e.DOI != "":
-		field(g.link, foam, "doi:"+it.e.DOI, foam, 1)
+	if it.e.DOI != "" {
+		link(g.link, "doi:"+it.e.DOI, doiURL(it.e.DOI))
+	}
+	if it.e.ArxivID != "" {
+		link(g.link, "arXiv:"+it.e.ArxivID, arxivURL(it.e.ArxivID))
+	}
+	if p != nil && p.URL != "" && it.e.DOI == "" && it.e.ArxivID == "" {
+		link(g.url, p.URL, p.URL)
 	}
 	if p != nil {
 		field(g.cite, rose, p.CiteKey(), rose, 1)
-		if p.URL != "" && it.e.DOI == "" && it.e.ArxivID == "" {
-			field(g.url, muted, p.URL, muted, 1)
+	}
+
+	// Reading state and rating, then the file itself.
+	if it.e.Status != "" || it.e.Rating > 0 {
+		x := c.put(r.x, y, statusGlyph(it.e.Status), fgs(statusHue(it.e.Status)), lim)
+		if it.e.Status != "" {
+			x = c.put(x+2, y, it.e.Status, fgs(statusHue(it.e.Status)), lim)
 		}
+		if it.e.Rating > 0 {
+			c.put(x+3, y, stars(it.e.Rating), fgs(gold), lim)
+		}
+		y++
+	}
+	if facts := b.fileFacts(it); facts != "" {
+		field(g.pdf, love, facts, muted, 1)
 	}
 	if !it.e.AddedAt.IsZero() {
 		field(g.added, muted, "added "+it.e.AddedAt.Local().Format("2 Jan 2006"), muted, 1)
+	}
+
+	// When the search matched the text rather than the title, show where.
+	if snip := b.matchSnippet(it); snip != "" && y+3 < r.y+r.h {
+		y++
+		section(c, r, y, "matched in the text")
+		y += 2
+		for _, l := range wrapLines("…"+snip+"…", r.w, 3) {
+			c.put(r.x, y, l, fgs(subtle), lim)
+			b.highlightMatches(c, r.x, y, l, false)
+			y++
+		}
 	}
 
 	// Tags as small pills.
@@ -699,8 +833,20 @@ func (b *browser) drawStatus(c *canvas) {
 		mode, mh = "PROJECTS", gold
 	case paneProject:
 		mode, mh = strings.ToUpper(clipText(filepath.Base(b.scope), 16)), iris
+	case paneTags:
+		mode, mh = "TAGS", iris
+	case paneTag:
+		mode, mh = "#"+strings.ToUpper(clipText(b.scope, 16)), iris
 	}
 	switch {
+	case b.menu == "yank":
+		mode, mh = "COPY", gold
+	case b.menu == "open":
+		mode, mh = "OPEN", gold
+	case b.focus:
+		mode, mh = "DETAIL", rose
+	case b.pending == 'g':
+		mode, mh = "GO", gold
 	case b.confirm != "" && b.loc == paneProject:
 		mode, mh = "REMOVE", love
 	case b.confirm != "":
@@ -715,6 +861,14 @@ func (b *browser) drawStatus(c *canvas) {
 		count = plural(len(b.all), "paper")
 	case paneProjects:
 		count = plural(len(b.projects), "project")
+	case paneTags:
+		count = plural(len(b.tags), "tag")
+	}
+	if b.focus {
+		count = fmt.Sprintf("field %d/%d", b.fieldCur+1, len(b.fieldsOfCurrent()))
+	}
+	if b.pending == 'g' {
+		count = "g top · i inbox · p projects · t tags"
 	}
 	b.mu.RLock()
 	if b.loaded < len(b.all) {
@@ -727,6 +881,11 @@ func (b *browser) drawStatus(c *canvas) {
 	x = c.put(x, y, g.join, on(mh, highlight), c.w)
 	x = c.put(x, y, " "+count+" ", on(text, highlight), c.w)
 	x = c.put(x, y, g.capR, fgs(highlight), c.w)
+	if n := len(b.marks); n > 0 {
+		x = c.put(x+1, y, g.capL, fgs(iris), c.w)
+		x = c.put(x, y, fmt.Sprintf(" ● %d marked ", n), onb(baseC, iris), c.w)
+		x = c.put(x, y, g.capR, fgs(iris), c.w)
+	}
 	x += 2
 
 	// Right side, built first so the message knows how much room it has.
@@ -787,31 +946,32 @@ func (b *browser) drawStatus(c *canvas) {
 
 var helpKeys = [][2]string{
 	{"j k  ↑ ↓", "move"},
-	{"l  →  ⏎", "go in · open the PDF"},
-	{"h  ←", "go back"},
-	{"g  G", "top · bottom"},
-	{"1  2  tab", "inbox · projects"},
-	{"/", "search  tag: author: year:>"},
-	{"esc", "clear search · back"},
-	{"s", "cycle sort"},
-	{"o", "open the PDF"},
-	{"p", "show or hide the first page"},
-	{"a", "attach to this directory"},
-	{"y", "copy BibTeX"},
-	{"t", "copy title and authors"},
-	{"b", "copy abstract"},
-	{"n", "edit notes"},
-	{"e", "edit info.yaml"},
-	{"d", "remove from project · forget"},
+	{"l  →  ⏎", "go in — on a paper, its fields"},
+	{"h  ←  esc", "go back"},
+	{"gg  G", "top · bottom"},
+	{"gi gp gt  tab", "inbox · projects · tags"},
 	{"ctrl-d ctrl-u", "half a page"},
-	{"R", "reload from disk"},
-	{"q", "quit"},
+	{"/", "search  a: j: tag: y:2015-2023 rt:>=3 is:read has:notes"},
+	{"", ""},
+	{"o", "open the PDF in Okular"},
+	{"O", "open… link, notes, full text, record, folder"},
+	{"y", "copy… cite key, BibTeX, reference, abstract, PDF…"},
+	{"y  (on a field)", "copy just that field"},
+	{"space  ctrl-a", "mark · mark all — y and a act on all marked"},
+	{"", ""},
+	{"r", "reading status: to-read · reading · read"},
+	{"1–5  0", "rate · clear the rating"},
+	{"a", "attach to this directory's shelf"},
+	{"d", "remove from project · forget from inbox"},
+	{"n  e", "edit notes · edit info.yaml"},
+	{"s  p", "cycle sort · show or hide the first page"},
+	{"R  q", "reload · quit"},
 }
 
 // drawHelp is a floating panel. It is the one place a large surface is
 // painted, because a modal needs to read as in front of everything else.
 func (b *browser) drawHelp(c *canvas) {
-	w, h := 50, len(helpKeys)+4
+	w, h := 74, len(helpKeys)+4
 	if w > c.w-4 {
 		w = c.w - 4
 	}
@@ -840,7 +1000,7 @@ func (b *browser) drawHelp(c *canvas) {
 			break
 		}
 		c.put(x0+3, y, kv[0], style{fg: gold, bg: surfaceC, hasFg: true, hasBg: true, bold: true}, x0+w-1)
-		c.put(x0+16, y, clipText(kv[1], w-19), style{fg: subtle, bg: surfaceC, hasFg: true, hasBg: true}, x0+w-1)
+		c.put(x0+21, y, clipText(kv[1], w-24), style{fg: subtle, bg: surfaceC, hasFg: true, hasBg: true}, x0+w-1)
 	}
 }
 
@@ -1030,6 +1190,19 @@ func isFile(p string) bool {
 // papers or its projects, unselected, so you can see what l will open.
 func (b *browser) drawRootContents(c *canvas, r rect) {
 	g := b.g()
+	if b.cursor == 2 {
+		if len(b.tags) == 0 {
+			b.emptyState(c, r, g.tag, "No tags yet", "")
+			return
+		}
+		for i, t := range b.tags {
+			if i >= r.h {
+				break
+			}
+			b.entry(c, r, r.y+i, g.tag, iris, t.name, fmt.Sprint(t.count), muted, false, false)
+		}
+		return
+	}
 	if b.cursor == 1 {
 		if len(b.projects) == 0 {
 			b.emptyState(c, r, g.folder, "No project holds a paper yet", "")
@@ -1062,4 +1235,115 @@ func (b *browser) drawRootContents(c *canvas, r rect) {
 		}
 		b.entry(c, r, r.y+i, g.pdf, love, it.e.Title, meta, pine, false, false)
 	}
+}
+
+// previewTags lists every tag as a pill, sized by how often it is used.
+func (b *browser) previewTags(c *canvas, r rect) {
+	g := b.g()
+	lim := r.x + r.w
+	x := c.put(r.x, r.y, g.tag+" ", fgs(iris), lim)
+	c.put(x, r.y, "Tags", fgb(text), lim)
+	c.put(r.x, r.y+1, "browse the inbox by subject", fgs(muted), lim)
+	c.put(r.x, r.y+2, plural(len(b.tags), "tag"), fgs(subtle), lim)
+	y := r.y + 4
+	if len(b.tags) == 0 {
+		return
+	}
+	section(c, r, y, "most used")
+	y += 2
+	x = r.x
+	for _, t := range b.tags {
+		label := fmt.Sprintf("#%s %d", t.name, t.count)
+		w := textWidth(label) + 3
+		if x+w > lim {
+			y++
+			x = r.x
+			if y >= r.y+r.h {
+				return
+			}
+		}
+		x = c.put(x, y, g.capL, fgs(overlay), lim)
+		x = c.put(x, y, "#"+t.name, on(iris, overlay), lim)
+		x = c.put(x, y, " "+fmt.Sprint(t.count), on(muted, overlay), lim)
+		x = c.put(x, y, g.capR, fgs(overlay), lim) + 1
+	}
+}
+
+// fileFacts describes the document: size, pages, and how long it takes to
+// read. Pages come from pdfinfo, once per paper, off the drawing path.
+func (b *browser) fileFacts(it *item) string {
+	pdf := filepath.Join(it.e.LibraryPath, "paper.pdf")
+	fi, err := os.Stat(pdf)
+	if err != nil {
+		return ""
+	}
+	parts := []string{humanBytes(fi.Size())}
+	if v, ok := b.pages.Load(it.e.LibraryPath); ok {
+		if n := v.(int); n > 0 {
+			parts = append(parts, plural(n, "page"))
+		}
+	} else {
+		b.pages.Store(it.e.LibraryPath, 0)
+		go func(dir string) {
+			if n := pdfPages(filepath.Join(dir, "paper.pdf")); n > 0 {
+				b.pages.Store(dir, n)
+				b.dirty.Store(true)
+			}
+		}(it.e.LibraryPath)
+	}
+	b.mu.RLock()
+	words := len(strings.Fields(it.body))
+	b.mu.RUnlock()
+	if words > 300 {
+		// The background index caps the text it holds, so very long papers
+		// read as at least this long.
+		mins := (words + 229) / 230
+		parts = append(parts, fmt.Sprintf("~%d min read", mins))
+	}
+	return strings.Join(parts, "  ·  ")
+}
+
+func pdfPages(pdf string) int {
+	out, err := exec.Command("pdfinfo", pdf).Output()
+	if err != nil {
+		return 0
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(l, "Pages:") {
+			n, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(l, "Pages:")))
+			return n
+		}
+	}
+	return 0
+}
+
+// matchSnippet returns the passage around the first search term found in the
+// full text but not in the title or authors — the reason this paper matched.
+func (b *browser) matchSnippet(it *item) string {
+	f := parseQuery(b.query)
+	if len(f.free) == 0 {
+		return ""
+	}
+	b.mu.RLock()
+	body := it.body
+	b.mu.RUnlock()
+	for _, term := range f.free {
+		t := strings.ToLower(term)
+		if strings.Contains(it.meta, t) {
+			continue
+		}
+		i := strings.Index(body, t)
+		if i < 0 {
+			continue
+		}
+		lo, hi := maxInt(0, i-90), minInt(len(body), i+len(t)+110)
+		for lo > 0 && body[lo]&0xC0 == 0x80 {
+			lo--
+		}
+		for hi < len(body) && body[hi]&0xC0 == 0x80 {
+			hi++
+		}
+		return strings.Join(strings.Fields(body[lo:hi]), " ")
+	}
+	return ""
 }

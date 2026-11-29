@@ -50,9 +50,25 @@ const (
 	paneInbox
 	paneProjects
 	paneProject
+	paneTags
+	paneTag
 )
 
-var rootNames = []string{"inbox", "projects"}
+// The three roots, always in the left column.
+var rootNames = []string{"inbox", "projects", "tags"}
+
+type tagCount struct {
+	name  string
+	count int
+}
+
+// hit is a clickable region recorded while drawing, so a mouse click can be
+// turned back into the thing that was drawn there.
+type hit struct {
+	x0, x1, y int
+	kind      string // root, row, project, tag, field
+	idx       int
+}
 
 type project struct {
 	dir   string
@@ -79,7 +95,18 @@ type browser struct {
 	rootCur  int
 	cwd      string
 	projects []project
-	scope    string // the project we are inside
+	tags     []tagCount
+	scope    string // the project or tag we are inside
+
+	focus     bool // the cursor is in the preview, moving between fields
+	fieldCur  int
+	detailOff int    // first line of the detail view shown
+	menu      string // "", "yank" or "open": a popup waiting for one key
+	pending   byte   // the first key of a two-key binding, such as g
+	marks     map[string]bool
+	hits      []hit
+	frame     *canvas  // the last frame drawn, for resolving mouse clicks
+	pages     sync.Map // library path -> page count, from pdfinfo
 
 	query  string
 	typing bool
@@ -129,6 +156,8 @@ func cmdBrowse(args []string) error {
 		b.all = append(b.all, it)
 	}
 	b.buildProjects()
+	b.buildTags()
+	b.marks = map[string]bool{}
 	// Open in the inbox: it is what you came to look at. The two roots stay in
 	// the left column, so the other one is a keypress away.
 	b.loc = paneInbox
@@ -159,8 +188,8 @@ func (b *browser) run() error {
 	b.raw = old
 	defer func() { term.Restore(fd, b.raw) }()
 
-	os.Stdout.WriteString(altScreenOn + cursorHide)
-	defer os.Stdout.WriteString(kittyClear() + cursorShow + altScreenOff)
+	os.Stdout.WriteString(altScreenOn + cursorHide + mouseOn)
+	defer os.Stdout.WriteString(mouseOff + kittyClear() + cursorShow + altScreenOff)
 
 	return b.loop()
 }
@@ -208,7 +237,7 @@ func (b *browser) takeDirty() bool { return b.dirty.Swap(false) }
 // back afterwards.
 func (b *browser) suspend(fn func() error) error {
 	fd := int(os.Stdin.Fd())
-	os.Stdout.WriteString(kittyClear() + cursorShow + altScreenOff)
+	os.Stdout.WriteString(mouseOff + kittyClear() + cursorShow + altScreenOff)
 	term.Restore(fd, b.raw)
 
 	err := fn()
@@ -216,7 +245,7 @@ func (b *browser) suspend(fn func() error) error {
 	if st, rerr := term.MakeRaw(fd); rerr == nil {
 		b.raw = st
 	}
-	os.Stdout.WriteString(altScreenOn + cursorHide)
+	os.Stdout.WriteString(altScreenOn + cursorHide + mouseOn)
 	b.forceFull = true
 	return err
 }
@@ -276,19 +305,28 @@ func (b *browser) loadBodies() {
 
 // ── querying ────────────────────────────────────────────────────────────────
 
-// Query terms are fuzzy, except field filters, which are exact:
-// tag:vision  author:ho  year:>2020  type:report
+// Query terms are fuzzy; prefixed terms are exact filters:
+//
+//	tag:vision   author:ho   j:aerospace   type:report
+//	year:2020    year:>2015  year:2015-2023
+//	rt:4         rt:>=3      is:read  is:unread  is:reading  is:to-read
+//	has:notes    has:abstract  has:doi
 type filters struct {
-	free   []string
-	tag    []string
-	author []string
-	typ    []string
-	yearOp byte
-	year   int
+	free    []string
+	tag     []string
+	author  []string
+	journal []string
+	typ     []string
+	is      []string
+	has     []string
+	yearLo  int
+	yearHi  int
+	rateOp  string
+	rate    int
 }
 
 func parseQuery(q string) filters {
-	var f filters
+	f := filters{yearHi: 1 << 30}
 	for _, tok := range strings.Fields(q) {
 		k, v, ok := strings.Cut(tok, ":")
 		if !ok || v == "" {
@@ -301,15 +339,43 @@ func parseQuery(q string) filters {
 			f.tag = append(f.tag, v)
 		case "author", "by", "a":
 			f.author = append(f.author, v)
+		case "j", "journal", "venue":
+			f.journal = append(f.journal, v)
 		case "type":
 			f.typ = append(f.typ, v)
+		case "is":
+			f.is = append(f.is, v)
+		case "has":
+			f.has = append(f.has, v)
 		case "year", "y":
-			op := byte('=')
-			if v[0] == '>' || v[0] == '<' {
-				op, v = v[0], v[1:]
+			switch {
+			case strings.Contains(v, "-"):
+				lo, hi, _ := strings.Cut(v, "-")
+				f.yearLo, _ = strconv.Atoi(lo)
+				if n, err := strconv.Atoi(hi); err == nil {
+					f.yearHi = n
+				}
+			case strings.HasPrefix(v, ">"):
+				n, _ := strconv.Atoi(strings.TrimPrefix(v, ">"))
+				f.yearLo = n + 1
+			case strings.HasPrefix(v, "<"):
+				n, _ := strconv.Atoi(strings.TrimPrefix(v, "<"))
+				f.yearHi = n - 1
+			default:
+				if n, err := strconv.Atoi(v); err == nil {
+					f.yearLo, f.yearHi = n, n
+				}
+			}
+		case "rt", "rating", "stars":
+			op := "="
+			for _, o := range []string{">=", "<=", ">", "<", "="} {
+				if strings.HasPrefix(v, o) {
+					op, v = o, strings.TrimPrefix(v, o)
+					break
+				}
 			}
 			if n, err := strconv.Atoi(v); err == nil {
-				f.yearOp, f.year = op, n
+				f.rateOp, f.rate = op, n
 			}
 		default:
 			f.free = append(f.free, tok)
@@ -320,6 +386,15 @@ func parseQuery(q string) filters {
 
 func (f filters) match(it *item) (int, bool) {
 	e := it.e
+	contains := func(hay string, wants []string) bool {
+		hay = strings.ToLower(hay)
+		for _, w := range wants {
+			if !strings.Contains(hay, w) {
+				return false
+			}
+		}
+		return true
+	}
 	for _, want := range f.tag {
 		hit := false
 		for _, t := range e.Tags {
@@ -332,36 +407,70 @@ func (f filters) match(it *item) (int, bool) {
 			return 0, false
 		}
 	}
-	for _, want := range f.author {
-		if !strings.Contains(strings.ToLower(e.Authors), want) {
-			return 0, false
-		}
+	if !contains(e.Authors, f.author) || !contains(e.Journal, f.journal) {
+		return 0, false
 	}
-	for _, want := range f.typ {
+	if len(f.typ) > 0 {
 		t := ""
 		if it.p != nil {
-			t = strings.ToLower(it.p.ItemType)
+			t = it.p.ItemType
 		}
-		if !strings.Contains(t, want) {
+		if !contains(t, f.typ) {
 			return 0, false
 		}
 	}
-	switch f.yearOp {
-	case '>':
-		if e.Year <= f.year {
+	if f.yearLo > 0 || f.yearHi < 1<<30 {
+		if e.Year == 0 || e.Year < f.yearLo || e.Year > f.yearHi {
 			return 0, false
 		}
-	case '<':
-		if e.Year >= f.year {
+	}
+	if f.rateOp != "" {
+		r := e.Rating
+		ok := map[string]bool{"=": r == f.rate, ">": r > f.rate, "<": r < f.rate,
+			">=": r >= f.rate, "<=": r <= f.rate}[f.rateOp]
+		if !ok {
 			return 0, false
 		}
-	case '=':
-		if e.Year != f.year {
-			return 0, false
+	}
+	for _, want := range f.is {
+		st := e.Status
+		switch want {
+		case "unread":
+			if st == "read" {
+				return 0, false
+			}
+		case "rated":
+			if e.Rating == 0 {
+				return 0, false
+			}
+		default:
+			if st != want {
+				return 0, false
+			}
+		}
+	}
+	for _, want := range f.has {
+		switch want {
+		case "notes":
+			if !hasNotes(it) {
+				return 0, false
+			}
+		case "abstract":
+			if it.p == nil || it.p.Abstract == "" {
+				return 0, false
+			}
+		case "doi":
+			if e.DOI == "" {
+				return 0, false
+			}
+		case "arxiv":
+			if e.ArxivID == "" {
+				return 0, false
+			}
 		}
 	}
 
-	total := 0
+	total := 1
 	for _, term := range f.free {
 		// A title hit is what you meant; a word on page nine usually is not.
 		if s, ok := fuzzyScore(it.meta, term); ok {
@@ -375,6 +484,16 @@ func (f filters) match(it *item) (int, bool) {
 		return 0, false
 	}
 	return total, true
+}
+
+// hasNotes reports whether any project copy holds notes you wrote.
+func hasNotes(it *item) bool {
+	for _, u := range it.e.UsedIn {
+		if notesWritten(u) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // buildProjects collects every directory holding a paper. The one you
@@ -405,6 +524,35 @@ func (b *browser) buildProjects() {
 	})
 }
 
+// buildTags counts every tag in the inbox, most used first.
+func (b *browser) buildTags() {
+	counts := map[string]int{}
+	for _, it := range b.all {
+		for _, t := range it.e.Tags {
+			counts[t]++
+		}
+	}
+	b.tags = b.tags[:0]
+	for t, n := range counts {
+		b.tags = append(b.tags, tagCount{t, n})
+	}
+	sort.Slice(b.tags, func(i, j int) bool {
+		if b.tags[i].count != b.tags[j].count {
+			return b.tags[i].count > b.tags[j].count
+		}
+		return strings.ToLower(b.tags[i].name) < strings.ToLower(b.tags[j].name)
+	})
+}
+
+func hasTag(it *item, tag string) bool {
+	for _, t := range it.e.Tags {
+		if t == tag {
+			return true
+		}
+	}
+	return false
+}
+
 func inScope(it *item, dir string) bool {
 	for _, u := range it.e.UsedIn {
 		if projectOf(u) == dir {
@@ -420,6 +568,8 @@ func (b *browser) rowCount() int {
 		return len(rootNames)
 	case paneProjects:
 		return len(b.projects)
+	case paneTags:
+		return len(b.tags)
 	}
 	return len(b.shown)
 }
@@ -432,6 +582,9 @@ func (b *browser) refilter() {
 	b.mu.RLock()
 	for i, it := range b.all {
 		if b.loc == paneProject && !inScope(it, b.scope) {
+			continue
+		}
+		if b.loc == paneTag && !hasTag(it, b.scope) {
 			continue
 		}
 		if s, ok := f.match(it); ok {
@@ -478,13 +631,30 @@ func (b *browser) clampCursor() {
 }
 
 func (b *browser) current() *item {
-	if b.loc != paneInbox && b.loc != paneProject {
+	if !b.listingPapers() {
 		return nil
 	}
 	if b.cursor < 0 || b.cursor >= len(b.shown) {
 		return nil
 	}
 	return b.all[b.shown[b.cursor]]
+}
+
+// listingPapers is true when the middle column holds papers.
+func (b *browser) listingPapers() bool {
+	return b.loc == paneInbox || b.loc == paneProject || b.loc == paneTag
+}
+
+func (b *browser) papersTagged(tag string) []*item {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	var out []*item
+	for _, it := range b.all {
+		if hasTag(it, tag) {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 func (b *browser) papersIn(dir string) []*item {

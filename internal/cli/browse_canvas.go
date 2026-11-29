@@ -18,6 +18,7 @@ type style struct {
 	fg, bg       hue
 	hasFg, hasBg bool
 	bold, under  bool
+	link         string // an OSC 8 hyperlink: clickable in kitty, WezTerm, Ghostty
 }
 
 func fgs(h hue) style              { return style{fg: h, hasFg: true} }
@@ -25,6 +26,9 @@ func fgb(h hue) style              { return style{fg: h, hasFg: true, bold: true
 func on(fg, bg hue) style          { return style{fg: fg, bg: bg, hasFg: true, hasBg: true} }
 func onb(fg, bg hue) style         { s := on(fg, bg); s.bold = true; return s }
 func (s style) withBg(h hue) style { s.bg, s.hasBg = h, true; return s }
+
+// linked returns the style carrying a hyperlink.
+func (s style) linked(url string) style { s.link = url; return s }
 
 type cell struct {
 	r    rune
@@ -170,10 +174,16 @@ func (c *canvas) String() string {
 		fmt.Fprintf(&sb, "\x1b[%d;1H", y+1)
 		first := true
 		var cur style
+		link := ""
 		for x := 0; x < c.w; x++ {
 			p := c.cells[y*c.w+x]
 			if p.cont {
 				continue
+			}
+			if p.st.link != link {
+				// OSC 8: open a hyperlink, or close the current one.
+				sb.WriteString("\x1b]8;;" + p.st.link + "\x1b\\")
+				link = p.st.link
 			}
 			if colourMode != modeNone && (first || cur != p.st) {
 				sb.WriteString(sgr(p.st))
@@ -181,9 +191,20 @@ func (c *canvas) String() string {
 			}
 			sb.WriteRune(p.r)
 		}
+		if link != "" {
+			sb.WriteString("\x1b]8;;\x1b\\")
+		}
 		if colourMode != modeNone {
 			sb.WriteString("\x1b[0m")
 		}
 	}
 	return sb.String()
+}
+
+// linkAt returns the hyperlink under a cell, for opening it on a click.
+func (c *canvas) linkAt(x, y int) string {
+	if p := c.at(x, y); p != nil {
+		return p.st.link
+	}
+	return ""
 }

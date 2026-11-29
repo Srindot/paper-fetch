@@ -104,20 +104,21 @@ leave it in the inbox and decide later.
 what contains you, what you are in, and what is under the cursor.
 
 ```
-╭───────────────────┬─ fetchpaper › inbox › Deep Residual Learning ───────────┬──────────────────────────╮
-│   inbox           │  ▪ Deep Residual Learning for Image Recognition     ch3 │ Deep Residual Learning   │
-│   projects        │  ▪ Denoising Diffusion Probabilistic Models         ch3 │ for Image Recognition    │
-│                   │  ▪ Reinforcement learning in robotics: A survey         │                          │
-│                   │  ▪ Autogenous welding in airplane construction      ch4 │ Kaiming He, Xiangyu…     │
-│                   │                                                        │ 2016  ·  preprint        │
-│                   │                                                        │ arXiv:1512.03385         │
-│                   │                                                        │ #vision                  │
-│                   │                                                        │                          │
-│                   │                                                        │ Deeper neural networks   │
-│                   │                                                        │ are more difficult to…   │
-│                   │                                                        │                          │
-│                   │                                                        │ in ch3                   │
-╰───────────────────┴─ INBOX  jk · l open · h back · / find · a attach · y bib ──────────────────── 1/24 ╯
+ fetchpaper › inbox                                     gi inbox 5   gp projects 2   gt tags 6
+   inbox      5 │  Numerical Analysis of Glauert Inflow Formula…  ch3 │    ┌─────────────┐
+   projects   2 │  Principles of helicopter aerodynamics…  ★2  ch4 │    │ first page  │
+   tags       6 │  What is YOLOv8: An In-Depth Exploration…    ch3 │    │ of the PDF  │
+                │  ARE No. L_E10                           ★3  ch4 │    └─────────────┘
+                │                                                   │ Numerical Analysis of Glauert
+                │                                                   │ Inflow Formula for Single-Rotor…
+                │                                                   │  Marjan Dodic et al.
+                │                                                   │  2023   journalArticle
+                │                                                   │  doi:10.3390/aerospace10030238
+                │                                                   │  dodic2023numerical
+                │                                                   │  13.5 MB · 31 pages · ~69 min read
+                │                                                   │ YOUR NOTES ──────────────────
+                │                                                   │ Newton–Raphson converges in 3–4…
+  INBOX ▸ 5 papers   ● 2 marked                                 newest   ? help   1/5
 ```
 
 **It updates live.** Leave the browser open while you save papers: each one
@@ -127,43 +128,95 @@ first page and details come up on their own; if you are reading something else
 it stays where you are. Retagging or attaching from another terminal shows up
 the same way.
 
-Two things live at the top: **inbox** and **projects**. Open `projects` and the
-directory you are standing in comes first, marked in rose; open one of those
-and you see its shelf.
+Three roots live in the left column — **inbox**, **projects** and **tags** — so
+the others are always a keypress away. Open `projects` and the directory you
+are standing in comes first; open a tag and you see every paper carrying it.
 
-In the inbox column each paper carries, in small, the projects it is filed in —
-so you can see what is cited where without opening anything.
+**Go into a paper with `l`.** The preview becomes a list of fields — title,
+authors, venue, DOI, arXiv, cite key, tags, reading status, abstract, your
+notes, BibTeX, the PDF and full-text files, where it is filed. Move between
+them with `j`/`k`; `y` copies **just that field**, and `⏎` opens it: the DOI
+in your browser, the notes in your editor, the PDF in Okular. `h` comes back
+out. So copying only the abstract is `l`, a few `j`, `y`.
+
+**`o` opens the PDF**, in Okular, straight away. `O` opens a menu of everything
+else a paper can be opened as: its web page, your notes, the full text, its
+record, its folder.
+
+**`y` is a copy menu**, each line previewing exactly what it would copy:
+
+```
+  y  cite key          dodic2023numerical
+  c  \cite{…}          \cite{dodic2023numerical}
+  b  BibTeX            @article{dodic2023numerical, …
+  r  reference         Marjan Dodic et al. (2023). Numerical Analysis of …
+  t  title · a authors · s abstract · d DOI or link · m Markdown link
+  p  PDF path          f  PDF file — paste it into mail or a file manager
+```
+
+**Mark several with `space`** (`ctrl-a` marks everything shown) and `y`, `a`,
+`r` and the ratings act on all of them: `\cite{a,b,c}` for a whole section,
+or every BibTeX entry at once.
+
+**Links are clickable.** DOIs, arXiv ids, the title and the first page itself
+are real terminal hyperlinks, and the browser takes the mouse: click a row to
+select it, click it again to go in, click a link to open it, scroll with the
+wheel. Hold shift to use the terminal's own text selection.
+
+**Reading state and ratings** live in `info.yaml`, as plain fields you can
+also edit by hand. `r` cycles *to-read → reading → read*, and `1`–`5` rate
+(`0` clears). The paper's icon takes the colour of its state, and ratings show
+beside it.
+
+In the inbox, each paper carries, in small, the projects it is filed in. The
+preview also gives its size, page count and reading time, and when a search
+matched the full text rather than the title, the passage it matched.
 
 | key | does |
 |---|---|
-| `j` `k` or `↑` `↓` | move · `g` / `G` jump to the ends |
-| `l` `→` `⏎` | go in — on a paper, **open the PDF** |
-| `h` `←` `esc` | go back up |
-| `/` | search — `esc` leaves it, `ctrl-u` clears |
-| `o` | open the PDF without leaving the row |
-| `a` | attach to the directory you launched from |
-| `y` | copy the BibTeX entry |
-| `t` | copy "Title — Authors" |
-| `b` | copy the abstract |
-| `d` | forget from the inbox, after confirming |
-| `q` | quit |
+| `j` `k` `↑` `↓` | move · `gg` / `G` top and bottom · `ctrl-d` `ctrl-u` half a page |
+| `l` `→` `⏎` | go in — on a paper, into its fields |
+| `h` `←` `esc` | go back |
+| `gi` `gp` `gt` `tab` | inbox · projects · tags |
+| `/` | search |
+| `o` | **open the PDF in Okular** |
+| `O` | open… link, notes, full text, record, folder |
+| `y` | copy… — or, on a field, copy that field |
+| `space` `ctrl-a` | mark · mark everything shown |
+| `r` · `1`–`5` `0` | reading status · rating |
+| `a` | attach to this directory's shelf |
+| `d` | remove from this project · forget from the inbox |
+| `n` `e` | edit notes · edit `info.yaml` |
+| `s` `p` | cycle sort · show or hide the first page |
+| `?` `R` `q` | help · reload · quit |
 
-The palette is [Rosé Pine](https://rosepinetheme.com) throughout — foam for the
-inbox and identifiers, gold for projects and years, iris for tags, pine for
-where a paper is filed. The only background ever painted is the bar under the
-cursor, so a transparent terminal stays transparent everywhere else.
+Nothing paints a background except cursor bars, pills and panels, so a
+transparent terminal stays transparent.
 
-Search is fuzzy over title, authors, journal and tags, **and over the full
-text**, loaded in the background so the browser is usable immediately and
-deepens as it goes. Metadata hits outrank body hits, so a title match beats a
-word buried on page nine. Field filters share the same box:
+**Search** is fuzzy over title, authors, journal and tags, and over the full
+text, loaded in the background. Title hits outrank body hits. Prefixed terms
+filter exactly, and combine:
 
 ```
-fetchpaper inbox "tag:vision author:ho year:>2020 diffusion"
+fetchpaper inbox "inflow a:dodic j:aerospace y:2015-2023 rt:>=3 is:unread has:notes"
 ```
 
-`tag:` `author:` `type:` and `year:` (with `>` or `<`) are exact; everything
-else is fuzzy. Piping the output falls back to a plain list.
+| prefix | matches |
+|---|---|
+| `a:` `author:` | an author |
+| `j:` `journal:` | a journal or venue |
+| `tag:` `t:` | a tag |
+| `type:` | an item type, such as `report` or `preprint` |
+| `y:2020` `y:>2015` `y:2015-2023` | a year, or a range |
+| `rt:4` `rt:>=3` | a rating |
+| `is:read` `is:unread` `is:reading` `is:to-read` `is:rated` | reading state |
+| `has:notes` `has:abstract` `has:doi` `has:arxiv` | what is present |
+
+The design takes from [bibiman](https://codeberg.org/lukeflo/bibiman) — the
+copy and open menus, and a tags list to browse by — and from
+[BibTUI](https://github.com/tgoelles/bib_tui): reading state and ratings kept
+in the record itself, the prefixed search syntax, and an OSC 52 clipboard
+fallback, so copying works over SSH where there is no clipboard tool.
 
 **Attach.** A paper in the inbox is attached to a project by naming it, or
 with `a` in the browser:

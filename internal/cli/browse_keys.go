@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"unicode/utf8"
 
-	"github.com/srindot/paper-fetch/internal/bib"
 	"github.com/srindot/paper-fetch/internal/index"
 	"github.com/srindot/paper-fetch/internal/paper"
 )
@@ -28,8 +28,30 @@ func (b *browser) keys(in []byte) {
 
 // key handles one keypress and reports how many bytes it consumed.
 func (b *browser) key(in []byte) int {
+	if btn, x, y, press, n := parseMouse(in); n > 0 {
+		b.mouse(btn, x, y, press)
+		return n
+	}
+
 	if b.help {
 		b.help = false // any key closes it
+		return 1
+	}
+
+	if b.menu != "" {
+		items := b.menuItems()
+		b.menu = ""
+		for _, m := range items {
+			if m.key == in[0] {
+				if err := m.act(); err != nil {
+					b.failed(err.Error())
+				}
+				return 1
+			}
+		}
+		if in[0] == 0x1b {
+			return consumeEscape(in)
+		}
 		return 1
 	}
 
@@ -50,9 +72,31 @@ func (b *browser) key(in []byte) int {
 	if b.typing {
 		return b.typeKey(in)
 	}
-	b.status = ""
 
-	switch in[0] {
+	// The second key of a g-chord: gg top, gi inbox, gp projects, gt tags.
+	if b.pending == 'g' {
+		b.pending = 0
+		switch in[0] {
+		case 'g':
+			b.cursor, b.offset, b.fieldCur, b.detailOff = 0, 0, 0, 0
+		case 'i':
+			b.jumpRoot(0)
+		case 'p':
+			b.jumpRoot(1)
+		case 't':
+			b.jumpRoot(2)
+		case 'h':
+			b.goTo(paneRoot, "")
+		}
+		return 1
+	}
+
+	b.status = ""
+	if b.focus {
+		return b.focusKey(in)
+	}
+
+	switch c := in[0]; c {
 	case 'q', 3:
 		b.quit = true
 	case '?':
@@ -66,58 +110,50 @@ func (b *browser) key(in []byte) int {
 	case 'h':
 		b.back()
 	case 'g':
-		b.cursor, b.offset = 0, 0
+		b.pending = 'g'
 	case 'G':
 		b.cursor = b.rowCount() - 1
 	case 4: // ctrl-d
 		b.move(b.listRows() / 2)
 	case 21: // ctrl-u
 		b.move(-b.listRows() / 2)
-	case '1':
-		b.goTo(paneInbox, "")
-		b.rootCur = 0
-	case '2':
-		b.goTo(paneProjects, "")
-		b.rootCur = 1
+	case 12: // ctrl-l
+		b.forceFull = true
 	case 9: // tab
-		if b.loc == paneInbox {
-			b.goTo(paneProjects, "")
-			b.rootCur = 1
-		} else {
-			b.goTo(paneInbox, "")
-			b.rootCur = 0
-		}
+		b.jumpRoot((b.rootFor() + 1) % len(rootNames))
 	case '/':
 		b.typing = true
-		if b.loc == paneRoot || b.loc == paneProjects {
-			b.goTo(paneInbox, "") // search finds papers, so go where papers are
-			b.rootCur = 0
+		if !b.listingPapers() {
+			b.jumpRoot(0) // search finds papers, so go where papers are
 		}
 	case 's':
 		b.sort = (b.sort + 1) % sortMode(len(sortNames))
 		b.refilter()
 		b.say("sorted by " + sortNames[b.sort])
-	case 'p':
-		if !b.graphics {
-			b.failed("this terminal cannot draw images — kitty, WezTerm or Ghostty can")
-			break
-		}
-		b.hidePage = !b.hidePage
-		if b.hidePage {
-			b.say("page preview off")
-		} else {
-			b.say("page preview on")
-		}
 	case 'o':
 		b.doOpen()
+	case 'O':
+		if b.current() != nil {
+			b.menu = "open"
+		}
+	case 'y':
+		if len(b.targets()) > 0 {
+			b.menu = "yank"
+		}
 	case 'a':
 		b.doAttach()
-	case 'y':
-		b.doCopy("bibtex")
-	case 't':
-		b.doCopy("cite")
-	case 'b':
-		b.doCopy("abstract")
+	case 'r':
+		b.cycleStatus()
+	case '0', '1', '2', '3', '4', '5':
+		if b.listingPapers() {
+			b.setRating(int(c - '0'))
+		}
+	case ' ':
+		b.toggleMark()
+	case 1: // ctrl-a
+		b.markAll()
+	case 'p':
+		b.togglePage()
 	case 'n':
 		b.doNotes()
 	case 'e':
@@ -131,15 +167,122 @@ func (b *browser) key(in []byte) int {
 	return 1
 }
 
+// focusKey handles keys while the cursor is in the preview, moving between
+// the fields of one paper.
+func (b *browser) focusKey(in []byte) int {
+	n := len(b.fieldsOfCurrent())
+	switch in[0] {
+	case 'q', 3:
+		b.quit = true
+	case '?':
+		b.help = true
+	case 'j':
+		if b.fieldCur < n-1 {
+			b.fieldCur++
+		}
+	case 'k':
+		if b.fieldCur > 0 {
+			b.fieldCur--
+		}
+	case 'g':
+		b.pending = 'g'
+	case 'G':
+		b.fieldCur = n - 1
+	case 4:
+		b.fieldCur = minInt(n-1, b.fieldCur+5)
+	case 21:
+		b.fieldCur = maxInt(0, b.fieldCur-5)
+	case 'h':
+		b.focus = false
+	case 'y':
+		b.copyField()
+	case 'l', 13, 10:
+		b.openField()
+	case 'o':
+		b.doOpen()
+	case 'O':
+		b.menu = "open"
+	case 'n':
+		b.doNotes()
+	case 'e':
+		b.doEditInfo()
+	case 'r':
+		b.cycleStatus()
+	case '0', '1', '2', '3', '4', '5':
+		b.setRating(int(in[0] - '0'))
+	case 'p':
+		b.togglePage()
+	case '/':
+		b.focus = false
+		b.typing = true
+	}
+	return 1
+}
+
+func (b *browser) fieldsOfCurrent() []field {
+	if it := b.current(); it != nil {
+		return b.fields(it)
+	}
+	return nil
+}
+
+func (b *browser) copyField() {
+	fs := b.fieldsOfCurrent()
+	if b.fieldCur >= len(fs) {
+		return
+	}
+	f := fs[b.fieldCur]
+	tool, err := toClipboard(f.value)
+	if err != nil {
+		b.failed(err.Error())
+		return
+	}
+	b.say(f.label + " copied · " + tool)
+}
+
+func (b *browser) openField() {
+	fs := b.fieldsOfCurrent()
+	if b.fieldCur >= len(fs) {
+		return
+	}
+	f := fs[b.fieldCur]
+	switch {
+	case f.open != nil:
+		b.report(f.open(), "opened "+f.label)
+	case f.link != "":
+		b.openLink(f.link)
+	default:
+		b.say(f.label + " has nothing to open — y copies it")
+	}
+}
+
+// consumeEscape measures an escape sequence so it can be skipped whole.
+func consumeEscape(in []byte) int {
+	if len(in) < 2 || (in[1] != '[' && in[1] != 'O') {
+		return 1
+	}
+	for i := 2; i < len(in); i++ {
+		if in[i] >= 0x40 && in[i] <= 0x7e {
+			return i + 1
+		}
+	}
+	return len(in)
+}
+
 // escape handles ESC and the sequences that start with it.
 func (b *browser) escape(in []byte) int {
 	if len(in) == 1 {
 		switch {
 		case b.typing:
 			b.typing = false
+		case b.focus:
+			b.focus = false
 		case b.query != "":
 			b.query = ""
 			b.refilter()
+		case len(b.marks) > 0:
+			b.marks = map[string]bool{}
+			b.say("marks cleared")
 		default:
 			b.back()
 		}
@@ -151,12 +294,21 @@ func (b *browser) escape(in []byte) int {
 	if len(in) < 3 {
 		return len(in)
 	}
-	size := 3
-	if in[2] >= '0' && in[2] <= '9' {
-		for size = 3; size < len(in) && in[size-1] != '~'; size++ {
-		}
-	}
+	size := consumeEscape(in)
 	if b.typing && in[2] != 'A' && in[2] != 'B' {
+		return size
+	}
+	if b.focus {
+		switch in[2] {
+		case 'A':
+			b.focusKey([]byte{'k'})
+		case 'B':
+			b.focusKey([]byte{'j'})
+		case 'C':
+			b.openField()
+		case 'D':
+			b.focus = false
+		}
 		return size
 	}
 	switch in[2] {
@@ -165,13 +317,11 @@ func (b *browser) escape(in []byte) int {
 	case 'B':
 		b.move(1)
 	case 'C':
-		if !b.typing {
-			b.enter()
-		}
+		b.enter()
 	case 'D':
-		if !b.typing {
-			b.back()
-		}
+		b.back()
+	case 'Z': // shift-tab
+		b.jumpRoot((b.rootFor() + len(rootNames) - 1) % len(rootNames))
 	case '5':
 		b.move(-b.listRows())
 	case '6':
@@ -230,33 +380,59 @@ func (b *browser) failed(s string) { b.status, b.statusBad = s, true }
 func (b *browser) move(n int) {
 	b.cursor += n
 	b.clampCursor()
+	b.fieldCur, b.detailOff = 0, 0
 }
 
-// enter descends. A paper has nothing below it, so on a paper it opens the
-// PDF — which is what you wanted from the paper anyway.
+// rootFor names the root the current view lives under.
+func (b *browser) rootFor() int {
+	switch b.loc {
+	case paneProjects, paneProject:
+		return 1
+	case paneTags, paneTag:
+		return 2
+	case paneRoot:
+		return b.cursor
+	}
+	return 0
+}
+
+func (b *browser) jumpRoot(i int) {
+	b.rootCur = i
+	b.focus = false
+	b.goTo([]pane{paneInbox, paneProjects, paneTags}[i], "")
+}
+
+// enter goes one level in. On a paper it moves the cursor into the preview,
+// where each field can be copied or opened on its own; o opens the PDF.
 func (b *browser) enter() {
 	switch b.loc {
 	case paneRoot:
-		b.rootCur = b.cursor
-		if b.cursor == 0 {
-			b.goTo(paneInbox, "")
-		} else {
-			b.goTo(paneProjects, "")
-		}
+		b.jumpRoot(b.cursor)
 	case paneProjects:
 		if b.cursor < len(b.projects) {
 			b.goTo(paneProject, b.projects[b.cursor].dir)
 		}
+	case paneTags:
+		if b.cursor < len(b.tags) {
+			b.goTo(paneTag, b.tags[b.cursor].name)
+		}
 	default:
-		b.doOpen()
+		if b.current() != nil {
+			b.focus, b.fieldCur, b.detailOff = true, 0, 0
+		}
 	}
 }
 
 func (b *browser) back() {
+	if b.focus {
+		b.focus = false
+		return
+	}
 	switch b.loc {
-	case paneInbox, paneProjects:
+	case paneInbox, paneProjects, paneTags:
+		root := b.rootFor()
 		b.goTo(paneRoot, "")
-		b.cursor = b.rootCur
+		b.cursor = root
 	case paneProject:
 		scope := b.scope
 		b.goTo(paneProjects, "")
@@ -265,50 +441,141 @@ func (b *browser) back() {
 				b.cursor = i
 			}
 		}
+	case paneTag:
+		scope := b.scope
+		b.goTo(paneTags, "")
+		for i, t := range b.tags {
+			if t.name == scope {
+				b.cursor = i
+			}
+		}
 	}
 }
 
 func (b *browser) goTo(p pane, scope string) {
 	b.loc, b.scope = p, scope
-	b.cursor, b.offset = 0, 0
+	b.cursor, b.offset, b.fieldCur, b.detailOff = 0, 0, 0, 0
 	b.refilter()
 }
 
-// reload rereads the index from disk, keeping your place where it can.
-func (b *browser) reload() {
-	ix, err := index.Load()
-	if err != nil {
-		b.failed(err.Error())
+func (b *browser) togglePage() {
+	if !b.graphics {
+		b.failed("this terminal cannot draw images — kitty, WezTerm or Ghostty can")
 		return
 	}
-	keep := ""
-	if it := b.current(); it != nil {
-		keep = it.e.LibraryPath
+	b.hidePage = !b.hidePage
+	if b.hidePage {
+		b.say("page preview off")
+	} else {
+		b.say("page preview on")
 	}
-	b.mu.Lock()
-	b.all = b.all[:0]
-	for _, e := range ix.Entries {
-		b.all = append(b.all, &item{e: e, meta: lowerMeta(e)})
-	}
-	b.loaded = 0
-	b.gen++
-	b.mu.Unlock()
-	b.buildProjects()
-	b.refilter()
-	for i, idx := range b.shown {
-		if b.all[idx].e.LibraryPath == keep {
-			b.cursor = i
-		}
-	}
-	go b.loadBodies()
 }
 
-func lowerMeta(e index.Entry) string {
-	s := e.Title + " " + e.Authors + " " + e.Journal + " " + e.DOI + " " + e.ArxivID
-	for _, t := range e.Tags {
-		s += " " + t
+// ── marks ───────────────────────────────────────────────────────────────────
+
+func (b *browser) toggleMark() {
+	it := b.current()
+	if it == nil {
+		return
 	}
-	return toLower(s)
+	k := it.e.LibraryPath
+	if b.marks[k] {
+		delete(b.marks, k)
+	} else {
+		b.marks[k] = true
+	}
+	b.cursor++
+	b.clampCursor()
+	b.say(plural(len(b.marks), "paper") + " marked · y copies them all · a attaches them all · esc clears")
+}
+
+func (b *browser) markAll() {
+	if !b.listingPapers() {
+		return
+	}
+	for _, idx := range b.shown {
+		b.marks[b.all[idx].e.LibraryPath] = true
+	}
+	b.say(plural(len(b.marks), "paper") + " marked")
+}
+
+// ── reading state ───────────────────────────────────────────────────────────
+
+func (b *browser) cycleStatus() {
+	its := b.targets()
+	if len(its) == 0 {
+		return
+	}
+	next := nextStatus(its[0].e.Status)
+	for _, it := range its {
+		if err := paper.SetField(it.e.LibraryPath, "status", next); err != nil {
+			b.failed(err.Error())
+			return
+		}
+		it.e.Status = next
+		b.forgetPaper(it)
+	}
+	refreshIndex()
+	label := next
+	if label == "" {
+		label = "no reading status"
+	}
+	b.say(statusGlyph(next) + " " + label + b.forHowMany(its))
+}
+
+func nextStatus(s string) string {
+	for i, v := range paper.Statuses {
+		if v == s {
+			return paper.Statuses[(i+1)%len(paper.Statuses)]
+		}
+	}
+	return paper.Statuses[1]
+}
+
+func (b *browser) setRating(n int) {
+	its := b.targets()
+	if len(its) == 0 {
+		return
+	}
+	v := ""
+	if n > 0 {
+		v = strconv.Itoa(n)
+	}
+	for _, it := range its {
+		if err := paper.SetField(it.e.LibraryPath, "rating", v); err != nil {
+			b.failed(err.Error())
+			return
+		}
+		it.e.Rating = n
+		b.forgetPaper(it)
+	}
+	refreshIndex()
+	if n == 0 {
+		b.say("rating cleared" + b.forHowMany(its))
+		return
+	}
+	b.say(stars(n) + b.forHowMany(its))
+}
+
+func (b *browser) forHowMany(its []*item) string {
+	if len(its) > 1 {
+		return fmt.Sprintf(" · %d papers", len(its))
+	}
+	return ""
+}
+
+// forgetPaper drops the cached record so the next draw reads the new one.
+func (b *browser) forgetPaper(it *item) {
+	b.mu.Lock()
+	it.p = nil
+	b.mu.Unlock()
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 // ── actions ─────────────────────────────────────────────────────────────────
@@ -330,100 +597,65 @@ func (b *browser) doOpen() {
 	b.say("opened " + clipText(it.e.Title, 50))
 }
 
+// doAttach links the marked papers, or the one under the cursor, into the
+// directory you launched from.
 func (b *browser) doAttach() {
-	it := b.current()
-	if it == nil {
+	its := b.targets()
+	if len(its) == 0 {
 		return
 	}
-	p, err := b.paperFor(it)
-	if err != nil {
-		b.failed(err.Error())
-		return
-	}
-	for _, u := range it.e.UsedIn {
-		if projectOf(u) == b.cwd {
-			b.say("already attached to " + filepath.Base(b.cwd))
+	done := 0
+	for _, it := range its {
+		already := false
+		for _, u := range it.e.UsedIn {
+			if projectOf(u) == b.cwd {
+				already = true
+			}
+		}
+		if already {
+			continue
+		}
+		p, err := b.paperFor(it)
+		if err != nil {
+			b.failed(err.Error())
 			return
 		}
-	}
-	if _, err := linkIntoProject(it.e.LibraryPath, b.cwd, p, ""); err != nil {
-		b.failed(err.Error())
-		return
+		if _, err := linkIntoProject(it.e.LibraryPath, b.cwd, p, ""); err != nil {
+			b.failed(err.Error())
+			return
+		}
+		it.e.UsedIn = append(it.e.UsedIn, filepath.Join(shelfOf(b.cwd), p.DirName()))
+		done++
 	}
 	refreshIndex()
-	it.e.UsedIn = append(it.e.UsedIn, filepath.Join(shelfOf(b.cwd), p.DirName()))
 	b.buildProjects()
-	b.say("attached to " + filepath.Base(b.cwd))
+	b.marks = map[string]bool{}
+	switch {
+	case done == 0:
+		b.say("already on " + filepath.Base(b.cwd) + "'s shelf")
+	case done == 1:
+		b.say("attached to " + filepath.Base(b.cwd))
+	default:
+		b.say(fmt.Sprintf("%d papers attached to %s", done, filepath.Base(b.cwd)))
+	}
 }
 
-func (b *browser) doCopy(what string) {
-	it := b.current()
-	if it == nil {
-		return
-	}
-	p, err := b.paperFor(it)
-	if err != nil {
-		b.failed(err.Error())
-		return
-	}
-	var text, label string
-	switch what {
-	case "bibtex":
-		if raw, err := os.ReadFile(filepath.Join(it.e.LibraryPath, paper.BibFile)); err == nil {
-			text = string(raw)
-		} else {
-			text, _ = bib.For(p)
-		}
-		label = "BibTeX"
-	case "cite":
-		text, label = citation(p), "title and authors"
-	case "abstract":
-		if p.Abstract == "" {
-			b.failed("no abstract to copy")
-			return
-		}
-		text, label = p.Abstract, "abstract"
-	}
-	tool, err := toClipboard(text)
-	if err != nil {
-		b.failed(err.Error())
-		return
-	}
-	b.say(label + " copied · " + tool)
-}
-
-// doNotes edits the notes for this paper. Notes belong to a project, so the
-// copy in the project you are browsing wins, then the one in the directory you
-// launched from, then any.
 func (b *browser) doNotes() {
 	it := b.current()
 	if it == nil {
 		return
 	}
-	if len(it.e.UsedIn) == 0 {
+	n := b.notesPath(it)
+	if n == "" {
 		b.failed("notes live in a project — press a to attach it here first")
 		return
 	}
-	target := it.e.UsedIn[0]
-	for _, u := range it.e.UsedIn {
-		if d := projectOf(u); d == b.scope || d == b.cwd {
-			target = u
-			break
-		}
+	if _, err := os.Stat(n); err != nil {
+		_ = os.WriteFile(n, []byte("# "+it.e.Title+"\n\n"), 0o644)
 	}
-	notes := filepath.Join(target, paper.NotesFile)
-	if _, err := os.Stat(notes); err != nil {
-		_ = os.WriteFile(notes, []byte("# "+it.e.Title+"\n\n"), 0o644)
-	}
-	if err := b.editFile(notes); err != nil {
-		b.failed(err.Error())
-		return
-	}
-	b.say("notes saved · " + filepath.Base(projectOf(target)))
+	b.report(b.editFile(n), "notes saved · "+filepath.Base(projectOf(filepath.Dir(n))))
 }
 
-// doEditInfo opens the record itself. info.yaml is yours to edit; the tool
-// never rewrites it, so what you change here stays changed.
 func (b *browser) doEditInfo() {
 	it := b.current()
 	if it == nil {
@@ -438,9 +670,52 @@ func (b *browser) doEditInfo() {
 	b.say("record updated")
 }
 
-// askDelete means what the place you are standing suggests: inside a project,
-// take the paper off that project's shelf; in the inbox, forget it entirely.
-// Either way the question says exactly what will happen.
+func lowerMeta(e index.Entry) string {
+	s := e.Title + " " + e.Authors + " " + e.Journal + " " + e.DOI + " " + e.ArxivID
+	for _, t := range e.Tags {
+		s += " " + t
+	}
+	return toLower(s)
+}
+
+func toLower(s string) string {
+	b := []rune(s)
+	for i, r := range b {
+		if r >= 'A' && r <= 'Z' {
+			b[i] = r + 32
+		}
+	}
+	return string(b)
+}
+
+func (b *browser) reload() {
+	ix, err := index.Load()
+	if err != nil {
+		b.failed(err.Error())
+		return
+	}
+	keep := ""
+	if it := b.current(); it != nil {
+		keep = it.e.LibraryPath
+	}
+	b.mu.Lock()
+	b.all = b.all[:0]
+	for _, e := range ix.Entries {
+		b.all = append(b.all, &item{e: e, meta: lowerMeta(e)})
+	}
+	b.loaded = 0
+	b.gen++
+	b.mu.Unlock()
+	b.buildProjects()
+	b.buildTags()
+	b.refilter()
+	for i, idx := range b.shown {
+		if b.all[idx].e.LibraryPath == keep {
+			b.cursor = i
+		}
+	}
+	go b.loadBodies()
+}
 func (b *browser) askDelete() {
 	it := b.current()
 	if it == nil {
@@ -484,9 +759,6 @@ func (b *browser) askDelete() {
 	b.confirm = q
 	b.onConfirm = b.doDelete
 }
-
-// doDelete removes the inbox copy. Project copies survive: a hardlink keeps
-// the bytes alive while any name points at them.
 func (b *browser) doDelete() {
 	it := b.current()
 	if it == nil {
@@ -499,14 +771,4 @@ func (b *browser) doDelete() {
 	refreshIndex()
 	b.reload()
 	b.say("forgotten — project copies are untouched")
-}
-
-func toLower(s string) string {
-	b := []rune(s)
-	for i, r := range b {
-		if r >= 'A' && r <= 'Z' {
-			b[i] = r + 32
-		}
-	}
-	return string(b)
 }

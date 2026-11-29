@@ -50,7 +50,15 @@ type Paper struct {
 	Publisher string `yaml:"publisher,omitempty"`
 
 	Tags []string `yaml:"tags,omitempty"`
+
+	// Reading state and a 1–5 rating, kept in the record itself rather than a
+	// database: a hand-edited "status: read" is as good as one set by the tool.
+	Status string `yaml:"status,omitempty"` // to-read, reading, read
+	Rating int    `yaml:"rating,omitempty"`
 }
+
+// Reading states, in the order `r` cycles through them.
+var Statuses = []string{"", "to-read", "reading", "read"}
 
 // Confidence records how much to trust the metadata, so that low-quality
 // records can be found and corrected deliberately rather than discovered in a

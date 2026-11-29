@@ -96,3 +96,30 @@ func TestSetTagsRemovesTheKeyWhenEmpty(t *testing.T) {
 		t.Errorf("empty tags left a key behind:\n%s", got)
 	}
 }
+
+func TestSetFieldAddsChangesAndRemoves(t *testing.T) {
+	dir := writeInfo(t, handEdited)
+	if err := SetField(dir, "status", "reading"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetField(dir, "rating", "4"); err != nil {
+		t.Fatal(err)
+	}
+	p, err := LoadInfo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Status != "reading" || p.Rating != 4 {
+		t.Fatalf("status=%q rating=%d", p.Status, p.Rating)
+	}
+	if err := SetField(dir, "status", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, InfoFile))
+	if strings.Contains(string(got), "\nstatus:") {
+		t.Errorf("empty value left a key behind:\n%s", got)
+	}
+	if !strings.Contains(string(got), "# I fixed the capitalisation") {
+		t.Errorf("hand edit lost:\n%s", got)
+	}
+}

@@ -172,3 +172,27 @@ func SetTags(dir string, tags []string) error {
 		return nil
 	})
 }
+
+// SetField sets one scalar field, or removes it when value is empty, leaving
+// every other line of the record as it was.
+func SetField(dir, key, value string) error {
+	return UpdateInfo(dir, func(m *yaml.Node) error {
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value != key {
+				continue
+			}
+			if value == "" {
+				m.Content = append(m.Content[:i], m.Content[i+2:]...)
+			} else {
+				m.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Value: value}
+			}
+			return nil
+		}
+		if value != "" {
+			m.Content = append(m.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
+				&yaml.Node{Kind: yaml.ScalarNode, Value: value})
+		}
+		return nil
+	})
+}

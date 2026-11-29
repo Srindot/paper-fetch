@@ -32,6 +32,8 @@ type Entry struct {
 	LibraryPath string    `json:"library_path,omitempty"`
 	UsedIn      []string  `json:"used_in,omitempty"`
 	AddedAt     time.Time `json:"added_at,omitempty"`
+	Status      string    `json:"status,omitempty"`
+	Rating      int       `json:"rating,omitempty"`
 }
 
 type Index struct {
@@ -139,6 +141,8 @@ func EntryFor(p *paper.Paper, pr *paper.Provenance, libPath string) Entry {
 		Journal:     p.Journal,
 		Tags:        p.Tags,
 		LibraryPath: libPath,
+		Status:      p.Status,
+		Rating:      p.Rating,
 	}
 	if pr != nil {
 		e.UsedIn = pr.UsedIn
