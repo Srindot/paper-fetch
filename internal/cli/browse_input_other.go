@@ -17,6 +17,9 @@ func (b *browser) loop() error {
 			return nil
 		}
 		b.keys(buf[:m])
+		if b.changed.Swap(false) {
+			b.liveReload()
+		}
 		b.render(false)
 	}
 	return nil

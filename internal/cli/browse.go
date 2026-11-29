@@ -95,9 +95,10 @@ type browser struct {
 	help      bool
 	quit      bool
 
-	loaded int
-	gen    int // bumped on reload, so a stale indexer stops
-	dirty  atomic.Bool
+	loaded  int
+	gen     int // bumped on reload, so a stale indexer stops
+	dirty   atomic.Bool
+	changed atomic.Bool // the index changed on disk: reload on the next tick
 
 	graphics  bool
 	hidePage  bool // p: give the preview's height to text instead
@@ -145,6 +146,7 @@ func cmdBrowse(args []string) error {
 		b.thumbs = newThumbs(func() { b.dirty.Store(true) })
 	}
 	go b.loadBodies()
+	go b.watch()
 	return b.run()
 }
 

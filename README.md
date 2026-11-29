@@ -120,6 +120,13 @@ what contains you, what you are in, and what is under the cursor.
 ╰───────────────────┴─ INBOX  jk · l open · h back · / find · a attach · y bib ──────────────────── 1/24 ╯
 ```
 
+**It updates live.** Leave the browser open while you save papers: each one
+appears the moment `serve` files it, with `arrived · <title>` in the status
+bar. If you are sitting at the top of the inbox the cursor follows it, so its
+first page and details come up on their own; if you are reading something else
+it stays where you are. Retagging or attaching from another terminal shows up
+the same way.
+
 Two things live at the top: **inbox** and **projects**. Open `projects` and the
 directory you are standing in comes first, marked in rose; open one of those
 and you see its shelf.

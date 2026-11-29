@@ -47,6 +47,9 @@ func (b *browser) loop() error {
 			return err
 		}
 		if n <= 0 || fds[0].Revents&unix.POLLIN == 0 {
+			if b.changed.Swap(false) {
+				b.liveReload()
+			}
 			if b.takeDirty() {
 				b.render(false)
 			}
