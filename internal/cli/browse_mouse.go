@@ -110,6 +110,10 @@ func (b *browser) clickHit(h hit) {
 		}
 		b.focus = false
 		b.cursor = h.idx
+	case "hint":
+		if h.idx < len(b.hintKeys) {
+			b.keys(b.hintKeys[h.idx])
+		}
 	case "cite":
 		if cv := b.cites; cv != nil {
 			if cv.cur[cv.tab] == h.idx {

@@ -466,7 +466,7 @@ func (b *browser) drawCites(c *canvas, r rect) {
 	case r.h < 22:
 		detailH = 4
 	}
-	body := rect{r.x, r.y + 3, r.w, r.h - 4 - detailH}
+	body := rect{r.x, r.y + 3, r.w, r.h - 3 - detailH}
 	switch {
 	case cv.loading:
 		c.put(body.x, body.y, spinner[0]+" asking OpenAlex…", fgs(gold), lim)
@@ -591,7 +591,7 @@ func (b *browser) drawCites(c *canvas, r rect) {
 	}
 
 	// Details of the selected paper.
-	dy := r.y + r.h - 1 - detailH
+	dy := r.y + r.h - detailH
 	if detailH > 0 {
 		c.put(r.x, dy, strings.Repeat("─", r.w), fgs(highlight), lim)
 	}
@@ -623,11 +623,11 @@ func (b *browser) drawCites(c *canvas, r rect) {
 		if w.Cited > 0 {
 			facts = append(facts, fmt.Sprintf("cited %d", w.Cited))
 		}
-		if y < r.y+r.h-1 {
+		if y < r.y+r.h {
 			c.put(r.x, y, clipText(strings.Join(facts, " · "), r.w), fgs(muted), lim)
 		}
 		y++
-		if y >= r.y+r.h-1 {
+		if y >= r.y+r.h {
 			// no room for the last line
 		} else if it != nil {
 			c.put(r.x, y, g.check+" in your library — ⏎ goes to it", fgs(foam), lim)
@@ -636,6 +636,4 @@ func (b *browser) drawCites(c *canvas, r rect) {
 		}
 	}
 
-	hint := "l/h unfold · y copy · u link · ⏎ open · s scholar · tab " + citeTabs[1-cv.tab]
-	c.put(r.x, r.y+r.h-1, clipText(hint, r.w), fgs(muted), lim)
 }

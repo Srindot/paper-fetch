@@ -109,6 +109,12 @@ Run `fetchpaper` with no arguments.
 The left column always holds **library**, **projects** and **tags**. In
 projects, the directory you're standing in comes first.
 
+**The keys are always on screen.** The line above the status bar lists what
+you can do right now, and it changes with what you're doing: browsing a
+list, inside a paper's fields, in the citation tree, typing a search,
+editing tags. The most useful keys come first, `?` shows them all, and
+clicking a key in the bar runs it.
+
 - **It updates live.** Press save in the browser and the paper appears at the
   top straight away, with a moving bar while the browser downloads the PDF.
   It's a moving bar, not a percentage: the extension never reports how far

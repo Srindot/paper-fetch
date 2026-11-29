@@ -137,6 +137,7 @@ type placement struct {
 
 func (b *browser) draw(c *canvas) *placement {
 	b.hits = b.hits[:0]
+	b.hintKeys = b.hintKeys[:0]
 	b.frame = c
 	left, mid, right, far := b.layout()
 	if far.w > 0 {
@@ -170,6 +171,9 @@ func (b *browser) draw(c *canvas) *placement {
 	}
 	if far.w > 0 {
 		b.drawCites(c, far)
+	}
+	if b.hintsShown() {
+		b.drawHints(c, c.h-2)
 	}
 	b.drawStatus(c)
 

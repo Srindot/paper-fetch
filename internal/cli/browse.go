@@ -103,6 +103,7 @@ type browser struct {
 	detailOff int    // first line of the detail view shown
 	menu      string // "", "yank" or "open": a popup waiting for one key
 	tagEdit   *tagEditor
+	hintKeys  [][]byte   // what each clickable hint in the key bar sends
 	cites     *citesView // the citations pane, when open
 	pending   byte       // the first key of a two-key binding, such as g
 	marks     map[string]bool
@@ -720,7 +721,12 @@ func (b *browser) size() {
 
 // listRows is the pane height: the terminal less the header and status bars.
 func (b *browser) listRows() int {
-	if n := b.h - 2; n > 3 {
+	// The header, then the panes, then the key bar and the status bar.
+	reserved := 2
+	if b.hintsShown() {
+		reserved = 3
+	}
+	if n := b.h - reserved; n > 3 {
 		return n
 	}
 	return 3
