@@ -46,6 +46,9 @@ func usage() string {
 		"    " + c("export") + d(" [terms]            print BibTeX for matching papers") + "\n" +
 		"    " + c("reindex") + d("                   rebuild the index from the filesystem") + "\n" +
 		"    " + c("doctor") + d("                    report papers needing attention") + "\n\n" +
+		h("  more") + "\n" +
+		"    " + c("digest") + d(" [-cat cs.RO,…]     today's arXiv, ranked against your library") + "\n" +
+		"    " + c("mcp") + d("                       serve the library to an AI assistant (MCP)") + "\n\n" +
 		d("Two places. The library holds one copy of everything you own; a project holds") + "\n" +
 		d("hardlinks to it, plus your notes. Metadata and PDFs come from the browser") + "\n" +
 		d("extension, so capture works wherever you are already signed in.") + "\n\n" +
@@ -125,6 +128,10 @@ func Main(args []string) int {
 		err = cmdReindex(rest)
 	case "doctor":
 		err = cmdDoctor(rest)
+	case "mcp":
+		err = cmdMCP(rest)
+	case "digest":
+		err = cmdDigest(rest)
 	case "version", "--version", "-v":
 		fmt.Printf("fetchpaper %s\n", Version)
 	case "help", "--help", "-h":

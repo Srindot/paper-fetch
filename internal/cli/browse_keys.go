@@ -93,6 +93,8 @@ func (b *browser) key(in []byte) int {
 			b.jumpRoot(1)
 		case 't':
 			b.jumpRoot(2)
+		case 'd':
+			b.jumpRoot(3)
 		case 'h':
 			b.goTo(paneRoot, "")
 		}
@@ -102,6 +104,9 @@ func (b *browser) key(in []byte) int {
 	b.status = ""
 	if b.focus {
 		return b.focusKey(in)
+	}
+	if b.loc == paneDigest && b.digestKey(in[0]) {
+		return 1
 	}
 
 	switch c := in[0]; c {
@@ -411,6 +416,8 @@ func (b *browser) rootFor() int {
 		return 1
 	case paneTags, paneTag:
 		return 2
+	case paneDigest:
+		return 3
 	case paneRoot:
 		return b.cursor
 	}
@@ -420,7 +427,10 @@ func (b *browser) rootFor() int {
 func (b *browser) jumpRoot(i int) {
 	b.rootCur = i
 	b.focus = false
-	b.goTo([]pane{paneLibrary, paneProjects, paneTags}[i], "")
+	b.goTo(rootPanes[i], "")
+	if rootPanes[i] == paneDigest {
+		b.openDigest(false)
+	}
 }
 
 // enter goes one level in. On a paper it moves the cursor into the preview,
@@ -450,7 +460,7 @@ func (b *browser) back() {
 		return
 	}
 	switch b.loc {
-	case paneLibrary, paneProjects, paneTags:
+	case paneLibrary, paneProjects, paneTags, paneDigest:
 		root := b.rootFor()
 		b.goTo(paneRoot, "")
 		b.cursor = root

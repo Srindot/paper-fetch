@@ -55,6 +55,10 @@ func (b *browser) hints() []hint {
 	case paneTags:
 		return []hint{k("j k", "move"), k("l", "papers with this tag", 'l'), k("h", "back", 'h'),
 			k("gl gp", "library · projects"), k("?", "all keys", '?')}
+	case paneDigest:
+		return []hint{k("j k", "move"), k("⏎", "open on arXiv · save it there", 13), k("y", "copy title — authors", 'y'),
+			k("u", "copy link", 'u'), k("P", "open PDF", 'P'), k("s", "Google Scholar", 's'),
+			k("R", "fetch again", 'R'), k("h", "back", 'h'), k("?", "all keys", '?')}
 	}
 
 	// A list of papers.

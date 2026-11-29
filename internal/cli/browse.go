@@ -52,10 +52,14 @@ const (
 	paneProject
 	paneTags
 	paneTag
+	paneDigest
 )
 
-// The three roots, always in the left column.
-var rootNames = []string{"library", "projects", "tags"}
+// The roots, always in the left column.
+var rootNames = []string{"library", "projects", "tags", "digest"}
+
+// rootPanes is the pane each root opens.
+var rootPanes = []pane{paneLibrary, paneProjects, paneTags, paneDigest}
 
 type tagCount struct {
 	name  string
@@ -105,7 +109,8 @@ type browser struct {
 	tagEdit   *tagEditor
 	hintKeys  [][]byte   // what each clickable hint in the key bar sends
 	cites     *citesView // the citations pane, when open
-	pending   byte       // the first key of a two-key binding, such as g
+	digest    *digestView
+	pending   byte // the first key of a two-key binding, such as g
 	marks     map[string]bool
 	hits      []hit
 	frame     *canvas  // the last frame drawn, for resolving mouse clicks
@@ -573,6 +578,8 @@ func (b *browser) rowCount() int {
 		return len(b.projects)
 	case paneTags:
 		return len(b.tags)
+	case paneDigest:
+		return len(b.digestItems())
 	}
 	return len(b.shown)
 }

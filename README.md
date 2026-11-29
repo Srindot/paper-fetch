@@ -106,8 +106,8 @@ Run `fetchpaper` with no arguments.
   LIBRARY ▸ 5 papers                                          newest   ? help   1/5
 ```
 
-The left column always holds **library**, **projects** and **tags**. In
-projects, the directory you're standing in comes first.
+The left column always holds **library**, **projects**, **tags** and
+**digest**. In projects, the directory you're standing in comes first.
 
 **The keys are always on screen.** The line above the status bar lists what
 you can do right now, and it changes with what you're doing: browsing a
@@ -145,7 +145,7 @@ clicking a key in the bar runs it.
 |---|---|
 | `j` `k` · `gg` `G` · `ctrl-d` `ctrl-u` | move |
 | `l` `⏎` · `h` `esc` | go in · go back |
-| `gl` `gp` `gt` `tab` | library · projects · tags |
+| `gl` `gp` `gt` `gd` `tab` | library · projects · tags · digest |
 | `/` | search |
 | `o` · `O` | open the PDF in Okular · open something else |
 | `y` | copy menu, or copy the selected field |
@@ -191,6 +191,59 @@ in the tree are matched to your library by DOI, then by title.
 The free tier has a small daily budget shared per network address; if you run
 out, put a free key in `FETCHPAPER_OPENALEX_KEY`.
 
+### Daily digest
+
+`gd` opens today's arXiv in the categories you follow, ranked by how much each
+preprint resembles your library. Your tags count most, then publisher
+keywords, titles and abstracts. Words that are rare that day count for more,
+and a paper by an author you've saved gets a boost. Each paper shows its match
+score and the words that earned it (*matches your inflow · rotor · MPC*), so
+you can see why it's near the top. Papers you already own are ticked.
+
+`⏎` opens the paper on arXiv, where the browser extension saves it as usual.
+`y` copies *Title — Authors*, `u` copies the link, `P` opens the PDF, `s`
+searches Google Scholar, and `R` fetches again.
+
+```bash
+fetchpaper digest                          # the same list in the terminal
+fetchpaper digest -cat cs.RO,eess.SY,cs.LG # choose what to follow (saved)
+```
+
+The default categories are cs.RO, eess.SY, cs.LG and cs.CV; the
+[arXiv taxonomy](https://arxiv.org/category_taxonomy) lists the rest. Your
+choice is kept in `~/.config/fetchpaper/digest.yaml`. A fetch is reused for
+six hours. Nothing but the category query is sent, and there's no account and
+no AI model: the ranking is plain word statistics against your own papers.
+
+## Your library in an AI assistant
+
+`fetchpaper mcp` serves your library over the
+[Model Context Protocol](https://modelcontextprotocol.io), so an assistant
+such as Claude Code works from the papers you've actually saved instead of
+citing from memory. Register it once:
+
+```bash
+claude mcp add fetchpaper -- fetchpaper mcp
+```
+
+The assistant then has these tools:
+
+| tool | gives |
+|---|---|
+| `search_papers` | your papers matching a query, full text included, with the passage that matched |
+| `get_paper` | metadata, abstract, tags, keywords, status, your notes from every project, BibTeX |
+| `read_fulltext` | a paper's text, in chunks |
+| `get_bibtex` | entries with your cite keys, ready for your `.bib` |
+| `list_project` | the papers on the current project's shelf, with your notes |
+| `list_tags` | your tags |
+| `get_citations` | what a paper cites or what cites it, marking the ones you own |
+| `add_tags` | the only tool that changes anything: tags a paper when you ask |
+
+Ask it to *draft the related-work section from the papers in this project*
+and it cites with keys that work in your LaTeX. Everything runs locally.
+Only `get_citations` uses the network, and only when a paper's list isn't
+cached yet.
+
 ## Command line
 
 ```bash
@@ -216,6 +269,8 @@ fetchpaper contents [dir]                  # refresh contents.md
 fetchpaper export [terms]                  # BibTeX
 fetchpaper reindex                         # rebuild the index from disk
 fetchpaper doctor                          # papers needing attention
+fetchpaper digest [-cat cs.RO,…]           # today's arXiv, ranked against your library
+fetchpaper mcp                             # serve the library to an AI assistant
 ```
 
 ## Your files
@@ -233,7 +288,8 @@ fetchpaper doctor                          # papers needing attention
   are left alone.
 - **`.index.json`** in the library is only a cache. Delete it and run
   `fetchpaper reindex`.
-- `thumb.png` (the first page) and `citations.json` are caches too.
+- `thumb.png` (the first page), `citations.json` and everything in
+  `.cache/` (unfolded citation branches, the day's digest) are caches too.
   `.pending/` holds markers for downloads still in progress.
 
 `FETCHPAPER_LIBRARY` moves the library. Colours follow
@@ -243,8 +299,9 @@ turns them off.
 ## Status
 
 Working: saving from the browser, wake-on-demand, the browser, project shelves,
-tags and keywords, reading state and Okular bookmarks, citations, search,
-`contents.md`, export, and fetching from the terminal.
+tags and keywords, reading state and Okular bookmarks, the citation tree, the
+daily digest, the MCP server, search, `contents.md`, export, and fetching from
+the terminal.
 
 Not built: pulling Okular highlights back into the library. Okular stores
 highlights as page regions rather than text, so recovering the words means

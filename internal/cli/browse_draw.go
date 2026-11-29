@@ -29,7 +29,7 @@ type glyphSet struct {
 	users, year, kind, journal, link, tag, search, sort string
 	help, check, warn, page, empty                      string
 	cite, url, added, notes, shelf                      string
-	bookmark, quote                                     string
+	bookmark, quote, digest                             string
 }
 
 // Nerd Font glyphs. kitty, WezTerm and Ghostty ship the symbols themselves, so
@@ -41,7 +41,7 @@ var nerd = glyphSet{
 	tag: "", search: "", sort: "",
 	help: "", check: "", warn: "", page: "", empty: "",
 	cite: "\uf10d", url: "\uf0ac", added: "\uf017", notes: "\uf044", shelf: "\uf02d",
-	bookmark: "\uf02e", quote: "\uf10e",
+	bookmark: "\uf02e", quote: "\uf10e", digest: "\uf1ea",
 }
 
 var plainGlyphs = glyphSet{
@@ -50,7 +50,7 @@ var plainGlyphs = glyphSet{
 	users: "@", year: "#", kind: "~", journal: "&", link: ":",
 	tag: "#", search: "/", sort: "^", help: "?", check: "+", warn: "!", page: "=", empty: " ",
 	cite: "\"", url: "@", added: "+", notes: "*", shelf: "=",
-	bookmark: "^", quote: "\"",
+	bookmark: "^", quote: "\"", digest: "*",
 }
 
 func (b *browser) g() glyphSet {
@@ -237,6 +237,8 @@ func (b *browser) drawHeader(c *canvas) {
 	case paneTag:
 		crumb("tags", iris, false)
 		crumb("#"+b.scope, iris, true)
+	case paneDigest:
+		crumb("digest", love, true)
 	}
 	if it := b.current(); b.focus && it != nil {
 		crumb(clipText(it.e.Title, maxInt(10, c.w/3)), text, true)
@@ -252,6 +254,7 @@ func (b *browser) drawHeader(c *canvas) {
 		{"gl", "library", len(b.all), foam, b.rootFor() == 0 && b.loc != paneRoot},
 		{"gp", "projects", len(b.projects), gold, b.rootFor() == 1 && b.loc != paneRoot},
 		{"gt", "tags", len(b.tags), iris, b.rootFor() == 2 && b.loc != paneRoot},
+		{"gd", "digest", len(b.digestItems()), love, b.rootFor() == 3 && b.loc != paneRoot},
 	}
 	width := 0
 	for _, t := range tabs {
@@ -374,6 +377,8 @@ func (b *browser) rootRow(c *canvas, r rect, i int, hovered, active bool) {
 		icon, h, n = g.projects, gold, len(b.projects)
 	case 2:
 		icon, h, n = g.tag, iris, len(b.tags)
+	case 3:
+		icon, h, n = g.digest, love, len(b.digestItems())
 	}
 	b.entry(c, r, r.y+i, icon, h, rootNames[i], fmt.Sprint(n), muted, hovered, active)
 	b.hits = append(b.hits, hit{r.x, r.x + r.w, r.y + i, "root", i})
@@ -388,7 +393,7 @@ func (b *browser) drawParent(c *canvas, r rect) {
 		for i := range rootNames {
 			b.rootRow(c, r, i, i == b.cursor, true)
 		}
-	case paneLibrary, paneProjects, paneTags:
+	case paneLibrary, paneProjects, paneTags, paneDigest:
 		for i := range rootNames {
 			b.rootRow(c, r, i, i == b.rootFor(), false)
 		}
@@ -457,6 +462,9 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 			b.entry(c, r, y, g.tag, iris, t.name, fmt.Sprint(t.count), muted, i == b.cursor, true)
 			b.hits = append(b.hits, hit{r.x, r.x + r.w, y, "row", i})
 		}
+
+	case paneDigest:
+		b.drawDigestList(c, r)
 
 	default:
 		// Papers whose PDF is still on its way sit above the library, so
@@ -563,9 +571,13 @@ func (b *browser) drawPreview(c *canvas, r rect) *placement {
 			b.previewList(c, r, g.library, foam, "Library", "everything you own", b.allItems())
 		case 1:
 			b.previewProjects(c, r)
-		default:
+		case 2:
 			b.previewTags(c, r)
+		default:
+			b.previewDigestRoot(c, r)
 		}
+	case paneDigest:
+		b.previewDigest(c, r)
 	case paneProjects:
 		if b.cursor < len(b.projects) {
 			b.previewProject(c, r, b.projects[b.cursor])
@@ -939,6 +951,8 @@ func (b *browser) drawStatus(c *canvas) {
 		mode, mh = "TAGS", iris
 	case paneTag:
 		mode, mh = "#"+strings.ToUpper(clipText(b.scope, 16)), iris
+	case paneDigest:
+		mode, mh = "DIGEST", love
 	}
 	switch {
 	case b.menu == "yank":
@@ -969,6 +983,8 @@ func (b *browser) drawStatus(c *canvas) {
 		count = plural(len(b.projects), "project")
 	case paneTags:
 		count = plural(len(b.tags), "tag")
+	case paneDigest:
+		count = plural(len(b.digestItems()), "new preprint")
 	}
 	if b.focus {
 		count = fmt.Sprintf("field %d/%d", b.fieldCur+1, len(b.fieldsOfCurrent()))
@@ -1069,6 +1085,7 @@ var helpKeys = [][2]string{
 	{"1–5  0", "rate · clear the rating"},
 	{"t", "edit tags — tab completes from tags you use"},
 	{"c", "citation tree · l unfolds · y copies title—authors · u the link"},
+	{"gd", "digest: today's arXiv ranked against your library · R refresh"},
 	{"a", "attach to this directory's shelf"},
 	{"d", "remove from project · forget from library"},
 	{"n  e", "edit notes · edit info.yaml"},
