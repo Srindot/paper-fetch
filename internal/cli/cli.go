@@ -21,9 +21,9 @@ func usage() string {
 		d("usage: fetchpaper <command> [arguments]") + "\n\n" +
 		h("  capture") + "\n" +
 		"    " + c("serve") + d("                     listen for captures from the browser") + "\n" +
-		"    " + c("service") + d(" install            wake on capture, sleep otherwise (systemd)") + "\n" +
+		"    " + c("service") + d(" install           wake on capture, sleep otherwise (systemd)") + "\n" +
 		"    " + c("inbox") + d(" [terms]             browse everything you own — also: no arguments") + "\n" +
-		d("                              hjkl to move · l opens · a attach · y bibtex") + "\n" +
+		d("                              hjkl move · o okular · l fields · y copy · ? keys") + "\n" +
 		"    " + c("add") + d(" <terms>               attach a paper from the inbox to this directory") + "\n" +
 		"    " + c("add") + d(" <url|doi|arxiv|file>  acquire one directly, then attach it") + "\n\n" +
 		h("  read") + "\n" +
@@ -37,8 +37,8 @@ func usage() string {
 		"    " + c("tag") + d(" <tag>... [-- dir]     add or remove tags (-tag removes)") + "\n" +
 		"    " + c("status") + d("                    what is here, and whether serve is up") + "\n\n" +
 		h("  remove") + "\n" +
-		"    " + c("remove") + d(" <terms> [-y]        take a paper off this project's shelf") + "\n" +
-		"    " + c("forget") + d(" <terms> [-y]        delete from the inbox; project copies stay") + "\n\n" +
+		"    " + c("remove") + d(" <terms> [-y]       take a paper off this project's shelf") + "\n" +
+		"    " + c("forget") + d(" <terms> [-y]       delete from the inbox; project copies stay") + "\n\n" +
 		h("  maintain") + "\n" +
 		"    " + c("contents") + d(" [dir]            refresh contents.md in a directory") + "\n" +
 		"    " + c("export") + d(" [terms]            print BibTeX for matching papers") + "\n" +

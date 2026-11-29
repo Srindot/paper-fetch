@@ -12,13 +12,15 @@ Supersedes the three-place model (inbox / library / project) in ARCHITECTURE.md
    optional note. The extractor translates the page and downloads the PDF with
    your own session. See CONNECTOR.md.
 2. **Inbox.** Exactly one copy is stored, with its text extracted to Markdown.
-3. **Read.** `fetchpaper read` opens it in Okular. Highlights you make are
-   harvested back into the inbox as plain text.
+3. **Read.** `o` in the browser (or `fetchpaper open <query>`) opens it in
+   Okular, as a tab in the window you already have open. Harvesting your
+   highlights back into the inbox is planned but not built yet.
 4. **Cite.** In a project you run `fetchpaper add <query>`, which links the
    paper into that project's reference directory and writes it into
    `contents.md`.
-5. **Use.** Per-paper actions copy the title, the authors, the abstract or the
-   BibTeX entry to the clipboard.
+5. **Use.** In the browser, `y` copies the cite key, BibTeX, a reference, the
+   title, the authors, the abstract and more, and `l` lets you copy any single
+   field.
 6. **Remove.** From a project, or from the inbox entirely — the latter only
    after being told what still references it.
 
@@ -98,8 +100,8 @@ Accepted in exchange:
 - a program that writes by replace-then-rename would break the link; nothing
   in our flow does, because the PDF is never modified in place
 
-`fetchpaper materialize <dir>` converts a project's links into independent
-copies, for archiving or for handing the directory to someone else.
+No command is needed to turn a project's links into independent copies for
+archiving or handing on: `cp -r`, `tar` and `git` already do that.
 
 **The README's promise survives intact.** Hardlinks are indistinguishable
 from ordinary files to `cp`, `git`, `tar` and `rsync` — all of them store
@@ -125,10 +127,11 @@ We use neither as the store of record:
   published. Its bytes change every time you read it, it stops being
   reproducible, and it breaks the hardlink the moment a writer replaces it.
 
-Instead, `fetchpaper read` opens Okular and harvests annotations on exit into
-`annotations.json` and `highlights.md`. The PDF stays pristine, the highlights
-are plain text, they survive this tool, and they become the best search signal
-in the system.
+The plan is to harvest annotations when Okular closes into
+`annotations.json` and `highlights.md`, so the PDF stays pristine, the
+highlights are plain text, they survive this tool, and they become the best
+search signal in the system. **Not built yet:** for now Okular keeps
+annotations in its own `docdata`.
 
 ## Decision: no document, no entry
 
@@ -151,9 +154,9 @@ entries and delete one. Revisit only if it becomes a daily annoyance.
 Zotero items carry an `itemType`: `journalArticle`, `book`, `bookSection`,
 `thesis`, `report`, `conferencePaper`, `preprint`, `webpage`, `dataset`,
 `standard`, and roughly thirty more. Store it verbatim in `info.yaml` and
-filter and sort on it:
+filter on it in the browser's search:
 
-    fetchpaper list -type book
+    type:book
 
 No further modelling. The type is Zotero's vocabulary, not ours, and inventing
 a parallel one would only lose information.
@@ -166,17 +169,16 @@ explicit at both levels:
 - `fetchpaper remove <query>` unlinks the paper from the current project and
   drops its `contents.md` entry. The inbox is untouched.
 - `fetchpaper forget <query>` deletes it from the inbox. It first lists every
-  project in `used_in` that still references it and refuses without
-  confirmation, in the manner of `fetchpaper fix`.
+  project in `used_in` that still references it and asks before deleting
+  (`-y` skips the question; with no terminal it refuses).
 
 ## Project actions
 
-Per paper, copying to the clipboard via `wl-copy` or `xclip`:
-
-    fetchpaper cite <query>             BibTeX entry
-    fetchpaper copy <query>             "Title — Authors"
-    fetchpaper copy -abstract <query>
-    fetchpaper copy -authors <query>
+Copying happens in the browser, through `wl-copy` or `xclip` (or the
+terminal's own clipboard over SSH). `y` opens a menu: cite key, `\cite{…}`,
+BibTeX, a formatted reference, title, authors, abstract, DOI link, Markdown
+link, PDF path, or the PDF file itself. `l` enters a paper's fields, and `y`
+there copies just that one. Marked papers (`space`) are copied together.
 
 `contents.md` is unchanged from the current implementation: append-only,
 grouped by tag, carrying title, authors, abstract and BibTeX, with hand edits

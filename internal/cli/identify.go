@@ -33,7 +33,7 @@ func needsIdentifying(p *paper.Paper, confidence paper.Confidence) bool {
 // the record is left as guessed, with a warning, so that scripts never block.
 func identify(p *paper.Paper, pdfPath, sourceURL string) error {
 	if !interactive() {
-		warnf("filing %q with guessed metadata — run 'fetchpaper fix' to correct it", truncate(p.Title, 48))
+		warnf("filing %q with guessed metadata — press e on it in 'fetchpaper' to correct it", truncate(p.Title, 48))
 		return nil
 	}
 
