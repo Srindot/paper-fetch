@@ -22,7 +22,7 @@ var (
 	gold   = hue{0xf6, 0xc1, 0x77, 222} // warnings, years
 	rose   = hue{0xeb, 0xbc, 0xba, 181} // highlights
 	pine   = hue{0x31, 0x74, 0x8f, 31}  // paths, structural detail
-	foam   = hue{0x9c, 0xcf, 0xd8, 152} // success, the inbox badge
+	foam   = hue{0x9c, 0xcf, 0xd8, 152} // success, the library badge
 	iris   = hue{0xc4, 0xa7, 0xe7, 183} // tags
 	text   = hue{0xe0, 0xde, 0xf4, 189} // primary text
 	subtle = hue{0x90, 0x8c, 0xaa, 103} // secondary text

@@ -12,7 +12,7 @@ import (
 // streams the document to saveAttachment, and may revise tags, note or
 // destination through updateSession while the popup is still open.
 //
-// Nothing is written to the inbox until a session completes, because a capture
+// Nothing is written to the library until a session completes, because a capture
 // without its document is a failure rather than a partial success — see
 // docs/CONNECTOR.md, "No document, no save".
 type session struct {

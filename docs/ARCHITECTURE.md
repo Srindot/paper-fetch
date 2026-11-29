@@ -100,8 +100,8 @@ Superseded. See [STORAGE.md](STORAGE.md).
 There were three places — inbox, library, project — and now there are two. The
 staging inbox is gone: a paper you have not filed is simply a paper with no
 project, which the collection already represents. The remaining places are the
-**inbox**, holding one copy of everything you own, and a **project**, holding
-hardlinks to it plus your notes.
+**library** (called the inbox until November 2026), holding one copy of
+everything you own, and a **project**, holding hardlinks to it plus your notes.
 
 ---
 

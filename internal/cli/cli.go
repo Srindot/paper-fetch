@@ -7,6 +7,8 @@ import (
 	"os"
 
 	"github.com/srindot/paper-fetch/internal/extract"
+	"github.com/srindot/paper-fetch/internal/index"
+	"github.com/srindot/paper-fetch/internal/library"
 )
 
 const Version = "0.1.0"
@@ -22,9 +24,9 @@ func usage() string {
 		h("  capture") + "\n" +
 		"    " + c("serve") + d("                     listen for captures from the browser") + "\n" +
 		"    " + c("service") + d(" install           wake on capture, sleep otherwise (systemd)") + "\n" +
-		"    " + c("inbox") + d(" [terms]             browse everything you own — also: no arguments") + "\n" +
+		"    " + c("library") + d(" [terms]           browse everything you own — also: no arguments") + "\n" +
 		d("                              hjkl move · o okular · l fields · y copy · ? keys") + "\n" +
-		"    " + c("add") + d(" <terms>               attach a paper from the inbox to this directory") + "\n" +
+		"    " + c("add") + d(" <terms>               attach a paper from the library to this directory") + "\n" +
 		"    " + c("add") + d(" <url|doi|arxiv|file>  acquire one directly, then attach it") + "\n\n" +
 		h("  read") + "\n" +
 		"    " + c("show") + d(" [terms]              everything known about one paper") + "\n" +
@@ -38,22 +40,32 @@ func usage() string {
 		"    " + c("status") + d("                    what is here, and whether serve is up") + "\n\n" +
 		h("  remove") + "\n" +
 		"    " + c("remove") + d(" <terms> [-y]       take a paper off this project's shelf") + "\n" +
-		"    " + c("forget") + d(" <terms> [-y]       delete from the inbox; project copies stay") + "\n\n" +
+		"    " + c("forget") + d(" <terms> [-y]       delete from the library; project copies stay") + "\n\n" +
 		h("  maintain") + "\n" +
 		"    " + c("contents") + d(" [dir]            refresh contents.md in a directory") + "\n" +
 		"    " + c("export") + d(" [terms]            print BibTeX for matching papers") + "\n" +
 		"    " + c("reindex") + d("                   rebuild the index from the filesystem") + "\n" +
 		"    " + c("doctor") + d("                    report papers needing attention") + "\n\n" +
-		d("Two places. The inbox holds one copy of everything you own; a project holds") + "\n" +
+		d("Two places. The library holds one copy of everything you own; a project holds") + "\n" +
 		d("hardlinks to it, plus your notes. Metadata and PDFs come from the browser") + "\n" +
 		d("extension, so capture works wherever you are already signed in.") + "\n\n" +
-		d("  FETCHPAPER_LIBRARY   where the inbox lives") + "\n" +
+		d("  FETCHPAPER_LIBRARY   where the library lives") + "\n" +
 		d("  FETCHPAPER_COLOR     never | always") + "\n"
 }
 
 // Main dispatches a command and returns a process exit code.
 func Main(args []string) int {
-	// With no arguments at all, show the inbox. Looking at what you have is
+	// The library used to be called the inbox. Move it once, quietly; say so
+	// only if it happened, and carry on regardless, since the old directory is
+	// still intact if the rename failed.
+	if moved, err := library.Migrate(); moved {
+		_ = index.Refresh()
+		fmt.Fprintf(os.Stderr, "%s %s\n", ok(gCheck()), secondary("moved your inbox to "+shortenPath(library.Root())))
+	} else if err != nil {
+		fmt.Fprintf(os.Stderr, "%s %v\n", bad(gWarn()), err)
+	}
+
+	// With no arguments at all, show the library. Looking at what you have is
 	// the commonest reason to run this, and a wall of help text is not an
 	// answer to it.
 	if len(args) == 0 {
@@ -77,7 +89,7 @@ func Main(args []string) int {
 
 	var err error
 	switch cmd {
-	case "inbox", "i", "browse":
+	case "library", "lib", "l", "inbox", "i", "browse":
 		err = cmdBrowse(rest)
 	case "service":
 		err = cmdService(rest)

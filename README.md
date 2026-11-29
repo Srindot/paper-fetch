@@ -19,7 +19,7 @@ translators, downloaded with your own session, and filed:
     ├── contents.md            every paper here, grouped by tag
     └── He_2016_Deep_Residual_Learning_for_Image_Recognition/
         ├── paper.pdf          ┐
-        ├── fulltext.md        │ hardlinks to the one copy in your inbox
+        ├── fulltext.md        │ hardlinks to the one copy in your library
         ├── info.yaml          │ — edit or retag anywhere, every project sees it
         ├── ref.bib            ┘
         ├── notes.md           yours, local to this project
@@ -82,15 +82,15 @@ and each one becomes a tab, switched with `Ctrl+.` and `Ctrl+,`. Set
 **Capture.** Leave `fetchpaper serve` running and save from the browser. The
 extension's popup asks for tags and a note, and lists your project directories
 as destinations — so you can file a paper the moment you are looking at it, or
-leave it in the inbox and decide later.
+leave it in the library and decide later.
 
 ```
   fetchpaper  ·  connector
   ────────────────────────────────────────────────────────
 
   listening   127.0.0.1:23119
-  inbox       ~/.local/share/fetchpaper/inbox   24 papers
-  targets     inbox  + 3 projects
+  library     ~/.local/share/fetchpaper/library   24 papers
+  targets     library  + 3 projects
 
   save from the browser · ctrl-c to stop
 
@@ -104,8 +104,8 @@ leave it in the inbox and decide later.
 what contains you, what you are in, and what is under the cursor.
 
 ```
- fetchpaper › inbox                                     gi inbox 5   gp projects 2   gt tags 6
-   inbox      5 │  Numerical Analysis of Glauert Inflow Formula…  ch3 │    ┌─────────────┐
+ fetchpaper › library                                   gl library 5   gp projects 2   gt tags 6
+   library    5 │  Numerical Analysis of Glauert Inflow Formula…  ch3 │    ┌─────────────┐
    projects   2 │  Principles of helicopter aerodynamics…  ★2  ch4 │    │ first page  │
    tags       6 │  What is YOLOv8: An In-Depth Exploration…    ch3 │    │ of the PDF  │
                 │  ARE No. L_E10                           ★3  ch4 │    └─────────────┘
@@ -118,17 +118,17 @@ what contains you, what you are in, and what is under the cursor.
                 │                                                   │  13.5 MB · 31 pages · ~69 min read
                 │                                                   │ YOUR NOTES ──────────────────
                 │                                                   │ Newton–Raphson converges in 3–4…
-  INBOX ▸ 5 papers   ● 2 marked                                 newest   ? help   1/5
+  LIBRARY ▸ 5 papers   ● 2 marked                               newest   ? help   1/5
 ```
 
 **It updates live.** Leave the browser open while you save papers: each one
 appears the moment `serve` files it, with `arrived · <title>` in the status
-bar. If you are sitting at the top of the inbox the cursor follows it, so its
+bar. If you are sitting at the top of the library the cursor follows it, so its
 first page and details come up on their own; if you are reading something else
 it stays where you are. Retagging or attaching from another terminal shows up
 the same way.
 
-Three roots live in the left column — **inbox**, **projects** and **tags** — so
+Three roots live in the left column — **library**, **projects** and **tags** — so
 the others are always a keypress away. Open `projects` and the directory you
 are standing in comes first; open a tag and you see every paper carrying it.
 
@@ -168,7 +168,7 @@ also edit by hand. `r` cycles *to-read → reading → read*, and `1`–`5` rate
 (`0` clears). The paper's icon takes the colour of its state, and ratings show
 beside it.
 
-In the inbox, each paper carries, in small, the projects it is filed in. The
+In the library, each paper carries, in small, the projects it is filed in. The
 preview also gives its size, page count and reading time, and when a search
 matched the full text rather than the title, the passage it matched.
 
@@ -177,7 +177,7 @@ matched the full text rather than the title, the passage it matched.
 | `j` `k` `↑` `↓` | move · `gg` / `G` top and bottom · `ctrl-d` `ctrl-u` half a page |
 | `l` `→` `⏎` | go in — on a paper, into its fields |
 | `h` `←` `esc` | go back |
-| `gi` `gp` `gt` `tab` | inbox · projects · tags |
+| `gl` `gp` `gt` `tab` | library · projects · tags |
 | `/` | search |
 | `o` | **open the PDF in Okular** |
 | `O` | open… link, notes, full text, record, folder |
@@ -185,7 +185,7 @@ matched the full text rather than the title, the passage it matched.
 | `space` `ctrl-a` | mark · mark everything shown |
 | `r` · `1`–`5` `0` | reading status · rating |
 | `a` | attach to this directory's shelf |
-| `d` | remove from this project · forget from the inbox |
+| `d` | remove from this project · forget from the library |
 | `n` `e` | edit notes · edit `info.yaml` |
 | `s` `p` | cycle sort · show or hide the first page |
 | `?` `R` `q` | help · reload · quit |
@@ -198,7 +198,7 @@ text, loaded in the background. Title hits outrank body hits. Prefixed terms
 filter exactly, and combine:
 
 ```
-fetchpaper inbox "inflow a:dodic j:aerospace y:2015-2023 rt:>=3 is:unread has:notes"
+fetchpaper library "inflow a:dodic j:aerospace y:2015-2023 rt:>=3 is:unread has:notes"
 ```
 
 | prefix | matches |
@@ -218,7 +218,7 @@ copy and open menus, and a tags list to browse by — and from
 in the record itself, the prefixed search syntax, and an OSC 52 clipboard
 fallback, so copying works over SSH where there is no clipboard tool.
 
-**Attach.** A paper in the inbox is attached to a project by naming it, or
+**Attach.** A paper in the library is attached to a project by naming it, or
 with `a` in the browser:
 
 ```bash
@@ -234,8 +234,8 @@ and `literature_survey/contents.md` gains an entry.
 **Remove.** Inside a project, `d` in the browser — or:
 
 ```bash
-fetchpaper remove glauert        # off this project's shelf; the inbox keeps it
-fetchpaper forget glauert        # out of the inbox; project copies keep working
+fetchpaper remove glauert        # off this project's shelf; the library keeps it
+fetchpaper forget glauert        # out of the library; project copies keep working
 ```
 
 Both ask first and say exactly what they will touch, including any notes you
@@ -285,22 +285,21 @@ disable it; piped output is never coloured.
 
 | | Path | Holds |
 |---|---|---|
-| **Inbox** | `~/.local/share/fetchpaper/inbox` | one copy of everything you own |
+| **Library** | `~/.local/share/fetchpaper/library` | one copy of everything you own |
 | **Project** | `<project>/literature_survey/` | hardlinks to it, `contents.md`, your notes |
 
-Override the inbox with `FETCHPAPER_LIBRARY`.
+Override the library with `FETCHPAPER_LIBRARY`.
 
-"Inbox" means the complete collection, not a pile to empty. A paper attached to
-no project is not pending — it is simply unattached.
+A paper attached to no project is not pending — it is simply unattached.
 
 Projects hold **hardlinks**, not copies and not symlinks. The PDF, the extracted
-Markdown, `info.yaml` and `ref.bib` exist once on disk with a name in the inbox
+Markdown, `info.yaml` and `ref.bib` exist once on disk with a name in the library
 and a name in each project. `git`, `cp`, `tar` and `rsync` all carry the
-content, so a cloned project needs no inbox; and because the record is shared,
+content, so a cloned project needs no library; and because the record is shared,
 retagging or correcting a paper anywhere is seen everywhere. `notes.md` is the
 one file that belongs to the project alone.
 
-Each paper also gets a `thumb.png` of its first page in the inbox, made once
+Each paper also gets a `thumb.png` of its first page in the library, made once
 for the browser's preview.
 
 ## No document, no save
@@ -336,7 +335,7 @@ fetchpaper contents ~/thesis/ch3
 `provenance.yaml` instead. Attaching a paper to a project you already have it in
 will not touch your `notes.md`.
 
-The index at `<inbox>/.index.json` is a cache. Delete it and run
+The index at `<library>/.index.json` is a cache. Delete it and run
 `fetchpaper reindex`; nothing is lost, because nothing lives only there.
 
 ## Status
@@ -345,7 +344,7 @@ Working: capture through the Zotero Connector, wake-on-demand via systemd,
 the browser, project shelves with hardlinks, `contents.md`, search, removal,
 export, and the terminal-only acquisition path (arXiv, Crossref, OpenAlex).
 
-Not built: harvesting Okular highlights back into the inbox. Okular stores
+Not built: harvesting Okular highlights back into the library. Okular stores
 highlights as page geometry rather than text, so recovering what was
 highlighted means intersecting those regions with the PDF's word positions —
 real work, deliberately left for later.

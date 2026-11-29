@@ -73,13 +73,14 @@ func (b *browser) key(in []byte) int {
 		return b.typeKey(in)
 	}
 
-	// The second key of a g-chord: gg top, gi inbox, gp projects, gt tags.
+	// The second key of a g-chord: gg top, gl library (gi still works), gp
+	// projects, gt tags.
 	if b.pending == 'g' {
 		b.pending = 0
 		switch in[0] {
 		case 'g':
 			b.cursor, b.offset, b.fieldCur, b.detailOff = 0, 0, 0, 0
-		case 'i':
+		case 'l', 'i':
 			b.jumpRoot(0)
 		case 'p':
 			b.jumpRoot(1)
@@ -399,7 +400,7 @@ func (b *browser) rootFor() int {
 func (b *browser) jumpRoot(i int) {
 	b.rootCur = i
 	b.focus = false
-	b.goTo([]pane{paneInbox, paneProjects, paneTags}[i], "")
+	b.goTo([]pane{paneLibrary, paneProjects, paneTags}[i], "")
 }
 
 // enter goes one level in. On a paper it moves the cursor into the preview,
@@ -429,7 +430,7 @@ func (b *browser) back() {
 		return
 	}
 	switch b.loc {
-	case paneInbox, paneProjects, paneTags:
+	case paneLibrary, paneProjects, paneTags:
 		root := b.rootFor()
 		b.goTo(paneRoot, "")
 		b.cursor = root
@@ -744,12 +745,12 @@ func (b *browser) askDelete() {
 				return
 			}
 			b.reload()
-			b.say("removed from " + filepath.Base(b.scope) + " — still in the inbox")
+			b.say("removed from " + filepath.Base(b.scope) + " — still in the library")
 		}
 		return
 	}
 
-	q := "forget " + title + " from the inbox?"
+	q := "forget " + title + " from the library?"
 	switch n := len(it.e.UsedIn); {
 	case n == 1:
 		q += "  the copy in 1 project stays"

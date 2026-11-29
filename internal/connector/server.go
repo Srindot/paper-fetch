@@ -44,11 +44,11 @@ const (
 	maxJSON = 8 << 20
 )
 
-// Target is a destination the extension offers in its save popup. The inbox is
+// Target is a destination the extension offers in its save popup. The library is
 // always first, so a capture never forces a filing decision you cannot yet
 // make.
 type Target struct {
-	ID   string // a project directory, or "" for the inbox alone
+	ID   string // a project directory, or "" for the library alone
 	Name string
 }
 
@@ -296,7 +296,7 @@ func (s *Server) ping(w http.ResponseWriter, r *http.Request) {
 // selectedCollection answers the save popup's question of where this is going
 // and which tags already exist. The response shape is Zotero's.
 func (s *Server) selectedCollection(w http.ResponseWriter, _ *http.Request) {
-	targets := []Target{{ID: "", Name: "inbox"}}
+	targets := []Target{{ID: "", Name: "library"}}
 	if s.Targets != nil {
 		targets = append(targets, s.Targets()...)
 	}
@@ -327,12 +327,12 @@ func (s *Server) selectedCollection(w http.ResponseWriter, _ *http.Request) {
 	// a word, and the capture is reaped as incomplete.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"libraryID":       1,
-		"libraryName":     "inbox",
+		"libraryName":     "library",
 		"libraryEditable": true,
 		"filesEditable":   true,
 		"editable":        true,
 		"id":              nil,
-		"name":            "inbox",
+		"name":            "library",
 		"targets":         out,
 		"tags":            map[string]any{"L1": tags},
 	})
@@ -543,7 +543,7 @@ func (s *Server) finish(sess *session) {
 }
 
 // reap discards sessions that never received a document. Those are failed
-// captures, and the user is told rather than left to discover an empty inbox.
+// captures, and the user is told rather than left to discover an empty library.
 func (s *Server) reap() {
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()

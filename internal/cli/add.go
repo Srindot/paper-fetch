@@ -18,7 +18,7 @@ import (
 // cmdAdd attaches a paper to the directory you are standing in.
 //
 // Most papers arrive through the browser — see `fetchpaper serve` — and are
-// already in the inbox, so the common form names one:
+// already in the library, so the common form names one:
 //
 //	fetchpaper add glauert
 //
@@ -37,7 +37,7 @@ func cmdAdd(args []string) error {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return fmt.Errorf("say what to add: a term from a paper in your inbox, a URL, a DOI, or a file")
+		return fmt.Errorf("say what to add: a term from a paper in your library, a URL, a DOI, or a file")
 	}
 
 	dest, err := os.Getwd()
@@ -52,13 +52,13 @@ func cmdAdd(args []string) error {
 	if src, err := source.Classify(input); err == nil && src.Kind != source.Unknown {
 		return acquire(src, dest, tags, *note)
 	}
-	return attachFromInbox(input, dest, tags, *note)
+	return attachFromLibrary(input, dest, tags, *note)
 }
 
-// attachFromInbox links a paper you already own into this project. This is the
-// normal path: the browser put it in the inbox, you decide later where it is
+// attachFromLibrary links a paper you already own into this project. This is the
+// normal path: the browser put it in the library, you decide later where it is
 // cited.
-func attachFromInbox(query, dest string, tags []string, note string) error {
+func attachFromLibrary(query, dest string, tags []string, note string) error {
 	ix, err := index.Load()
 	if err != nil {
 		return err
@@ -66,7 +66,7 @@ func attachFromInbox(query, dest string, tags []string, note string) error {
 	matches := ix.Search(query)
 	switch len(matches) {
 	case 0:
-		return fmt.Errorf("nothing in the inbox matches %q", query)
+		return fmt.Errorf("nothing in the library matches %q", query)
 	case 1:
 	default:
 		fmt.Fprintf(os.Stderr, "%s %d papers match %q:\n\n", warn(gWarn()), len(matches), query)
@@ -78,7 +78,7 @@ func attachFromInbox(query, dest string, tags []string, note string) error {
 
 	e := matches[0]
 	if e.LibraryPath == "" {
-		return fmt.Errorf("%q has no copy in the inbox", e.Title)
+		return fmt.Errorf("%q has no copy in the library", e.Title)
 	}
 	p, err := paper.LoadInfo(e.LibraryPath)
 	if err != nil {
@@ -97,12 +97,12 @@ func attachFromInbox(query, dest string, tags []string, note string) error {
 		return err
 	}
 	refreshIndex()
-	report(p, dir, "inbox")
+	report(p, dir, "library")
 	return nil
 }
 
 // acquire fetches a paper the command line was given directly, stores it in
-// the inbox, and links it here.
+// the library, and links it here.
 func acquire(src source.Source, dest string, tags []string, note string) error {
 	var logw *os.File
 	if !quiet {
@@ -159,7 +159,7 @@ func acquire(src source.Source, dest string, tags []string, note string) error {
 		p.Tags = mergeTags(p.Tags, tags)
 	}
 
-	inbox, existed, err := storeInInbox(p, pdfPath, res.From, src.URL)
+	lib, existed, err := storeInLibrary(p, pdfPath, res.From, src.URL)
 	if staged != "" {
 		os.Remove(staged)
 	}
@@ -167,12 +167,12 @@ func acquire(src source.Source, dest string, tags []string, note string) error {
 		return err
 	}
 	if existed {
-		if known, err := paper.LoadInfo(inbox); err == nil {
+		if known, err := paper.LoadInfo(lib); err == nil {
 			p = known
 		}
 	}
 
-	dir, err := linkIntoProject(inbox, dest, p, note)
+	dir, err := linkIntoProject(lib, dest, p, note)
 	if err != nil {
 		return err
 	}
@@ -198,7 +198,7 @@ func report(p *paper.Paper, dir, from string) {
 	if len(p.Tags) > 0 {
 		fmt.Printf("  %s\n", tagged("#"+strings.Join(p.Tags, " #")))
 	}
-	fmt.Printf("  %s %s\n", dim("from   "), secondary(from))
-	fmt.Printf("  %s %s\n", dim("here   "), path(rel))
-	fmt.Printf("  %s %s\n", dim("inbox  "), path(tildeHome(library.Root())))
+	fmt.Printf("  %s %s\n", dim("from    "), secondary(from))
+	fmt.Printf("  %s %s\n", dim("here    "), path(rel))
+	fmt.Printf("  %s %s\n", dim("library "), path(tildeHome(library.Root())))
 }

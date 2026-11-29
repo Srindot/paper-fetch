@@ -18,7 +18,7 @@ import (
 
 // The browser: everything you own, laid out the way a file manager does it.
 //
-//	root ─┬─ inbox ───── papers
+//	root ─┬─ library ───── papers
 //	      └─ projects ── a project ── papers
 //
 // Three panes show what contains you, what you are in, and what is under the
@@ -47,7 +47,7 @@ type pane int
 
 const (
 	paneRoot pane = iota
-	paneInbox
+	paneLibrary
 	paneProjects
 	paneProject
 	paneTags
@@ -55,7 +55,7 @@ const (
 )
 
 // The three roots, always in the left column.
-var rootNames = []string{"inbox", "projects", "tags"}
+var rootNames = []string{"library", "projects", "tags"}
 
 type tagCount struct {
 	name  string
@@ -158,9 +158,9 @@ func cmdBrowse(args []string) error {
 	b.buildProjects()
 	b.buildTags()
 	b.marks = map[string]bool{}
-	// Open in the inbox: it is what you came to look at. The two roots stay in
+	// Open in the library: it is what you came to look at. The two roots stay in
 	// the left column, so the other one is a keypress away.
-	b.loc = paneInbox
+	b.loc = paneLibrary
 	if q := strings.Join(args, " "); q != "" {
 		b.query = q
 	}
@@ -524,7 +524,7 @@ func (b *browser) buildProjects() {
 	})
 }
 
-// buildTags counts every tag in the inbox, most used first.
+// buildTags counts every tag in the library, most used first.
 func (b *browser) buildTags() {
 	counts := map[string]int{}
 	for _, it := range b.all {
@@ -642,7 +642,7 @@ func (b *browser) current() *item {
 
 // listingPapers is true when the middle column holds papers.
 func (b *browser) listingPapers() bool {
-	return b.loc == paneInbox || b.loc == paneProject || b.loc == paneTag
+	return b.loc == paneLibrary || b.loc == paneProject || b.loc == paneTag
 }
 
 func (b *browser) papersTagged(tag string) []*item {

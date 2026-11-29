@@ -10,7 +10,7 @@ import (
 	"github.com/srindot/paper-fetch/internal/index"
 )
 
-// cmdRemove takes a paper off this project's shelf. The inbox keeps it, and so
+// cmdRemove takes a paper off this project's shelf. The library keeps it, and so
 // does every other project.
 func cmdRemove(args []string) error {
 	yes, terms := splitYes(args)
@@ -54,11 +54,11 @@ func cmdRemove(args []string) error {
 		return err
 	}
 	fmt.Printf("%s removed from %s %s\n", ok(gCheck()), path(filepath.Base(project)),
-		dim("— still in the inbox"))
+		dim("— still in the library"))
 	return nil
 }
 
-// cmdForget deletes a paper from the inbox. Project copies are hardlinks, so
+// cmdForget deletes a paper from the library. Project copies are hardlinks, so
 // they keep working: the bytes live as long as any name points at them.
 func cmdForget(args []string) error {
 	yes, terms := splitYes(args)
@@ -72,14 +72,14 @@ func cmdForget(args []string) error {
 	hits := ix.Search(strings.Join(terms, " "))
 	switch len(hits) {
 	case 0:
-		return fmt.Errorf("nothing in the inbox matches %q", strings.Join(terms, " "))
+		return fmt.Errorf("nothing in the library matches %q", strings.Join(terms, " "))
 	case 1:
 	default:
 		return manyMatch(hits, strings.Join(terms, " "))
 	}
 
 	e := hits[0]
-	q := fmt.Sprintf("Forget %s from the inbox?", bold(clipText(e.Title, 60)))
+	q := fmt.Sprintf("Forget %s from the library?", bold(clipText(e.Title, 60)))
 	if len(e.UsedIn) > 0 {
 		q += "\n  " + secondary("these project copies stay:")
 		for _, u := range e.UsedIn {
@@ -94,7 +94,7 @@ func cmdForget(args []string) error {
 		return err
 	}
 	refreshIndex()
-	fmt.Printf("%s forgotten from the inbox\n", ok(gCheck()))
+	fmt.Printf("%s forgotten from the library\n", ok(gCheck()))
 	return nil
 }
 

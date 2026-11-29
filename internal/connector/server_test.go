@@ -181,7 +181,7 @@ func TestSnapshotIsRefusedInWords(t *testing.T) {
 	}
 }
 
-func TestSelectedCollectionOffersInboxFirst(t *testing.T) {
+func TestSelectedCollectionOffersLibraryFirst(t *testing.T) {
 	hs := newHarness(t)
 	w := hs.post("/connector/getSelectedCollection", map[string]any{}, nil)
 	var got struct {
@@ -203,8 +203,8 @@ func TestSelectedCollectionOffersInboxFirst(t *testing.T) {
 	if len(got.Targets) != 2 {
 		t.Fatalf("targets = %d, want 2", len(got.Targets))
 	}
-	if got.Targets[0].Name != "inbox" {
-		t.Errorf("first target = %q, want inbox: capture must never force a filing decision",
+	if got.Targets[0].Name != "library" {
+		t.Errorf("first target = %q, want library: capture must never force a filing decision",
 			got.Targets[0].Name)
 	}
 	if got.Targets[1].Name != "ch3" {

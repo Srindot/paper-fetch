@@ -102,7 +102,7 @@ func (b *browser) clickHit(h hit) {
 			return
 		}
 		b.rootCur = h.idx
-		b.goTo([]pane{paneInbox, paneProjects, paneTags}[h.idx], "")
+		b.goTo([]pane{paneLibrary, paneProjects, paneTags}[h.idx], "")
 	case "row":
 		if b.cursor == h.idx {
 			b.enter()

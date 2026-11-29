@@ -147,9 +147,9 @@ func cmdStatus(args []string) error {
 	}
 
 	fmt.Printf("%s %s\n\n", accent("fetchpaper"), dim(Version))
-	fmt.Printf("  %s %s %s\n", dim("inbox"), path(shortenPath(library.Root())),
+	fmt.Printf("  %s %s %s\n", dim("library"), path(shortenPath(library.Root())),
 		secondary("("+plural(len(ix.Entries), "paper")+")"))
-	fmt.Printf("  %s %s\n", dim("serve"), connectorStatus())
+	fmt.Printf("  %s %s\n", dim("serve  "), connectorStatus())
 
 	fmt.Printf("\n%s %s\n", bold("Here"), dim(shortenPath(cwd)))
 	local := localPapers(cwd)

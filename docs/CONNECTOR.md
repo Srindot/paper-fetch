@@ -208,8 +208,8 @@ unimplemented method returns a named error naming the method.
 
 1. `ping` + `getSelectedCollection` + version header — the extractor shows us
    as available, and its destination picker lists real project directories
-   alongside "inbox only"
-2. `saveItems` + `saveAttachment` → a complete entry in the inbox, or a
+   alongside "library only"
+2. `saveItems` + `saveAttachment` → a complete entry in the library, or a
    rejected save
 3. `updateSession` → tags and note
 4. conformance tests ported from Zotero's suite

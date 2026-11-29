@@ -17,12 +17,12 @@ import (
 	"github.com/srindot/paper-fetch/internal/paper"
 )
 
-// storeInInbox writes one paper into the inbox: the single copy of everything
+// storeInLibrary writes one paper into the library: the single copy of everything
 // you own. It is never called without a document, because a capture without
 // one is a failure rather than a partial success — see docs/STORAGE.md.
 //
 // Returns the directory it created, and whether the paper was already there.
-func storeInInbox(p *paper.Paper, pdfPath, metadataFrom, sourceURL string) (string, bool, error) {
+func storeInLibrary(p *paper.Paper, pdfPath, metadataFrom, sourceURL string) (string, bool, error) {
 	if p.Title == "" {
 		return "", false, fmt.Errorf("no title: refusing to file a paper that cannot be named")
 	}
@@ -73,7 +73,7 @@ func storeInInbox(p *paper.Paper, pdfPath, metadataFrom, sourceURL string) (stri
 	return dir, false, err
 }
 
-// linkIntoProject hardlinks a paper from the inbox into a project directory.
+// linkIntoProject hardlinks a paper from the library into a project directory.
 // One copy on disk, but a real directory entry — so git, cp, tar and rsync all
 // carry the content, and annotations made anywhere are seen everywhere.
 func linkIntoProject(src, project string, p *paper.Paper, note string) (string, error) {
@@ -85,7 +85,7 @@ func linkIntoProject(src, project string, p *paper.Paper, note string) (string, 
 	}
 
 	// Everything that describes the paper is shared: one inode, a name in the
-	// inbox and a name in each project. Edit the record or retag the paper
+	// library and a name in each project. Edit the record or retag the paper
 	// anywhere and every project sees it, because there is only one of it.
 	// notes.md and provenance.yaml are the project's own.
 	for _, name := range []string{paper.PDFFile, paper.FulltextFile, paper.InfoFile, paper.BibFile} {
@@ -102,13 +102,13 @@ func linkIntoProject(src, project string, p *paper.Paper, note string) (string, 
 		}
 	}
 
-	inboxProv, _ := paper.LoadProvenance(src)
-	prov := &paper.Provenance{SchemaVersion: 1, MetadataFrom: "inbox", Confidence: paper.High}
-	if inboxProv != nil {
-		prov.MetadataFrom = inboxProv.MetadataFrom
-		prov.Confidence = inboxProv.Confidence
-		prov.FulltextFrom = inboxProv.FulltextFrom
-		prov.SourceURL = inboxProv.SourceURL
+	libProv, _ := paper.LoadProvenance(src)
+	prov := &paper.Provenance{SchemaVersion: 1, MetadataFrom: "library", Confidence: paper.High}
+	if libProv != nil {
+		prov.MetadataFrom = libProv.MetadataFrom
+		prov.Confidence = libProv.Confidence
+		prov.FulltextFrom = libProv.FulltextFrom
+		prov.SourceURL = libProv.SourceURL
 	}
 	prov.AddedAt = time.Now().UTC()
 	_ = paper.SaveProvenance(dst, prov)
@@ -132,10 +132,10 @@ func linkIntoProject(src, project string, p *paper.Paper, note string) (string, 
 	return dst, nil
 }
 
-// recordUse notes in the inbox copy which project copies exist, so the inbox
+// recordUse notes in the library copy which project copies exist, so the library
 // always knows where its papers are attached.
-func recordUse(inboxDir, target string) {
-	pr, err := paper.LoadProvenance(inboxDir)
+func recordUse(libDir, target string) {
+	pr, err := paper.LoadProvenance(libDir)
 	if err != nil || pr == nil {
 		return
 	}
@@ -145,7 +145,7 @@ func recordUse(inboxDir, target string) {
 		}
 	}
 	pr.UsedIn = append(pr.UsedIn, target)
-	_ = paper.SaveProvenance(inboxDir, pr)
+	_ = paper.SaveProvenance(libDir, pr)
 }
 
 // refreshIndex rebuilds the cache from the filesystem. The index is never the
@@ -200,15 +200,15 @@ func movePDF(from, to string) error {
 	return nil
 }
 
-// removeFromProject takes one project's copy of a paper away. The inbox copy
+// removeFromProject takes one project's copy of a paper away. The library copy
 // is untouched, and so is every other project.
-func removeFromProject(inboxDir, copyDir string) error {
+func removeFromProject(libDir, copyDir string) error {
 	shelf, name := filepath.Dir(copyDir), filepath.Base(copyDir)
 	if err := os.RemoveAll(copyDir); err != nil {
 		return err
 	}
-	if inboxDir != "" {
-		if pr, err := paper.LoadProvenance(inboxDir); err == nil && pr != nil {
+	if libDir != "" {
+		if pr, err := paper.LoadProvenance(libDir); err == nil && pr != nil {
 			kept := pr.UsedIn[:0]
 			for _, u := range pr.UsedIn {
 				if u != copyDir {
@@ -216,7 +216,7 @@ func removeFromProject(inboxDir, copyDir string) error {
 				}
 			}
 			pr.UsedIn = kept
-			_ = paper.SaveProvenance(inboxDir, pr)
+			_ = paper.SaveProvenance(libDir, pr)
 		}
 	}
 	_, _ = contents.Remove(shelf, name)

@@ -51,10 +51,10 @@ func (b *browser) liveReload() {
 	for _, it := range b.all {
 		before[it.e.LibraryPath] = true
 	}
-	// Sitting at the top of the inbox means you are watching for what comes
+	// Sitting at the top of the library means you are watching for what comes
 	// in, so the cursor follows a new arrival. Anywhere else you are reading
 	// something, and the cursor stays where you left it.
-	following := b.loc == paneInbox && b.cursor == 0 && b.query == ""
+	following := b.loc == paneLibrary && b.cursor == 0 && b.query == ""
 
 	b.reload()
 

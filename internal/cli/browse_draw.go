@@ -25,7 +25,7 @@ var (
 
 type glyphSet struct {
 	capL, capR, join                                    string
-	inbox, projects, folder, here, pdf                  string
+	library, projects, folder, here, pdf                string
 	users, year, kind, journal, link, tag, search, sort string
 	help, check, warn, page, empty                      string
 	cite, url, added, notes, shelf                      string
@@ -35,7 +35,7 @@ type glyphSet struct {
 // these render without a patched font.
 var nerd = glyphSet{
 	capL: "", capR: "", join: "",
-	inbox: "", projects: "", folder: "", here: "", pdf: "",
+	library: "", projects: "", folder: "", here: "", pdf: "",
 	users: "", year: "", kind: "", journal: "", link: "",
 	tag: "", search: "", sort: "",
 	help: "", check: "", warn: "", page: "", empty: "",
@@ -44,7 +44,7 @@ var nerd = glyphSet{
 
 var plainGlyphs = glyphSet{
 	capL: " ", capR: " ", join: " ",
-	inbox: ">", projects: ">", folder: "+", here: "*", pdf: "-",
+	library: ">", projects: ">", folder: "+", here: "*", pdf: "-",
 	users: "@", year: "#", kind: "~", journal: "&", link: ":",
 	tag: "#", search: "/", sort: "^", help: "?", check: "+", warn: "!", page: "=", empty: " ",
 	cite: "\"", url: "@", added: "+", notes: "*", shelf: "=",
@@ -172,8 +172,8 @@ func (b *browser) drawHeader(c *canvas) {
 		x = c.put(x, 0, s, st, c.w)
 	}
 	switch b.loc {
-	case paneInbox:
-		crumb("inbox", foam, true)
+	case paneLibrary:
+		crumb("library", foam, true)
 	case paneProjects:
 		crumb("projects", gold, true)
 	case paneProject:
@@ -196,7 +196,7 @@ func (b *browser) drawHeader(c *canvas) {
 		h         hue
 		on        bool
 	}{
-		{"gi", "inbox", len(b.all), foam, b.rootFor() == 0 && b.loc != paneRoot},
+		{"gl", "library", len(b.all), foam, b.rootFor() == 0 && b.loc != paneRoot},
 		{"gp", "projects", len(b.projects), gold, b.rootFor() == 1 && b.loc != paneRoot},
 		{"gt", "tags", len(b.tags), iris, b.rootFor() == 2 && b.loc != paneRoot},
 	}
@@ -315,7 +315,7 @@ func (b *browser) highlightMatches(c *canvas, x, y int, shown string, hovered bo
 // rootRow draws one of the three roots.
 func (b *browser) rootRow(c *canvas, r rect, i int, hovered, active bool) {
 	g := b.g()
-	icon, h, n := g.inbox, foam, len(b.all)
+	icon, h, n := g.library, foam, len(b.all)
 	switch i {
 	case 1:
 		icon, h, n = g.projects, gold, len(b.projects)
@@ -335,7 +335,7 @@ func (b *browser) drawParent(c *canvas, r rect) {
 		for i := range rootNames {
 			b.rootRow(c, r, i, i == b.cursor, true)
 		}
-	case paneInbox, paneProjects, paneTags:
+	case paneLibrary, paneProjects, paneTags:
 		for i := range rootNames {
 			b.rootRow(c, r, i, i == b.rootFor(), false)
 		}
@@ -375,7 +375,7 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 	case paneProjects:
 		if len(b.projects) == 0 {
 			b.emptyState(c, r, g.folder, "No project holds a paper yet",
-				"open the inbox, pick a paper, press a")
+				"open the library, pick a paper, press a")
 			return
 		}
 		b.scroll(r.h)
@@ -415,7 +415,7 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 			case b.loc == paneTag:
 				b.emptyState(c, r, g.tag, "Nothing carries this tag", "")
 			default:
-				b.emptyState(c, r, g.inbox, "The inbox is empty",
+				b.emptyState(c, r, g.library, "The library is empty",
 					"run fetchpaper serve, then save from your browser")
 			}
 			return
@@ -484,7 +484,7 @@ func (b *browser) drawPreview(c *canvas, r rect) *placement {
 	case paneRoot:
 		switch b.cursor {
 		case 0:
-			b.previewList(c, r, g.inbox, foam, "Inbox", "everything you own", b.allItems())
+			b.previewList(c, r, g.library, foam, "Library", "everything you own", b.allItems())
 		case 1:
 			b.previewProjects(c, r)
 		default:
@@ -827,8 +827,8 @@ func (b *browser) drawStatus(c *canvas) {
 
 	mode, mh := "HOME", rose
 	switch b.loc {
-	case paneInbox:
-		mode, mh = "INBOX", foam
+	case paneLibrary:
+		mode, mh = "LIBRARY", foam
 	case paneProjects:
 		mode, mh = "PROJECTS", gold
 	case paneProject:
@@ -868,7 +868,7 @@ func (b *browser) drawStatus(c *canvas) {
 		count = fmt.Sprintf("field %d/%d", b.fieldCur+1, len(b.fieldsOfCurrent()))
 	}
 	if b.pending == 'g' {
-		count = "g top · i inbox · p projects · t tags"
+		count = "g top · l library · p projects · t tags"
 	}
 	b.mu.RLock()
 	if b.loaded < len(b.all) {
@@ -949,7 +949,7 @@ var helpKeys = [][2]string{
 	{"l  →  ⏎", "go in — on a paper, its fields"},
 	{"h  ←  esc", "go back"},
 	{"gg  G", "top · bottom"},
-	{"gi gp gt  tab", "inbox · projects · tags"},
+	{"gl gp gt  tab", "library · projects · tags"},
 	{"ctrl-d ctrl-u", "half a page"},
 	{"/", "search  a: j: tag: y:2015-2023 rt:>=3 is:read has:notes"},
 	{"", ""},
@@ -962,7 +962,7 @@ var helpKeys = [][2]string{
 	{"r", "reading status: to-read · reading · read"},
 	{"1–5  0", "rate · clear the rating"},
 	{"a", "attach to this directory's shelf"},
-	{"d", "remove from project · forget from inbox"},
+	{"d", "remove from project · forget from library"},
 	{"n  e", "edit notes · edit info.yaml"},
 	{"s  p", "cycle sort · show or hide the first page"},
 	{"R  q", "reload · quit"},
@@ -1221,7 +1221,7 @@ func (b *browser) drawRootContents(c *canvas, r rect) {
 		return
 	}
 	if len(b.all) == 0 {
-		b.emptyState(c, r, g.inbox, "The inbox is empty", "run fetchpaper serve, then save from your browser")
+		b.emptyState(c, r, g.library, "The library is empty", "run fetchpaper serve, then save from your browser")
 		return
 	}
 	for i, idx := range b.shown {
@@ -1243,7 +1243,7 @@ func (b *browser) previewTags(c *canvas, r rect) {
 	lim := r.x + r.w
 	x := c.put(r.x, r.y, g.tag+" ", fgs(iris), lim)
 	c.put(x, r.y, "Tags", fgb(text), lim)
-	c.put(r.x, r.y+1, "browse the inbox by subject", fgs(muted), lim)
+	c.put(r.x, r.y+1, "browse the library by subject", fgs(muted), lim)
 	c.put(r.x, r.y+2, plural(len(b.tags), "tag"), fgs(subtle), lim)
 	y := r.y + 4
 	if len(b.tags) == 0 {

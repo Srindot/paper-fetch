@@ -14,8 +14,8 @@ import (
 //	└── literature_survey/
 //	    ├── contents.md          every paper here, grouped by tag
 //	    └── He_2016_Deep_Residual_Learning/
-//	        ├── paper.pdf        hardlink to the inbox copy
-//	        ├── fulltext.md      hardlink to the inbox copy
+//	        ├── paper.pdf        hardlink to the library copy
+//	        ├── fulltext.md      hardlink to the library copy
 //	        ├── info.yaml
 //	        ├── ref.bib
 //	        └── notes.md         yours, local to this project

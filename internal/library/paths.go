@@ -1,6 +1,5 @@
-// Package library manages the three places a paper can live: the inbox it is
-// captured into, the library that holds the canonical copy, and the project
-// directory you are working in.
+// Package library knows where the library lives: the one permanent copy of
+// every paper you own, which projects hardlink into.
 package library
 
 import (
@@ -8,20 +7,39 @@ import (
 	"path/filepath"
 )
 
-// Root is the inbox: the single copy of everything you own. Projects hold
+// Root is the library: the single copy of everything you own. Projects hold
 // hardlinks into it rather than copies of their own, so a paper exists once on
 // disk however many chapters cite it.
 //
-// "Inbox" here means the complete, permanent collection, not a pile to empty.
 // A paper attached to no project is not pending; it is simply unattached.
 func Root() string {
 	if v := os.Getenv("FETCHPAPER_LIBRARY"); v != "" {
 		return v
 	}
-	// No fallback to the old "library" directory. Anything there predates this
-	// design and is not worth carrying forward; point FETCHPAPER_LIBRARY at it
-	// deliberately if you ever want it back.
-	return filepath.Join(dataHome(), "fetchpaper", "inbox")
+	return filepath.Join(dataHome(), "fetchpaper", "library")
+}
+
+// Migrate moves a library from the directory it had while it was called the
+// inbox. It does nothing when a library already exists, so it never merges or
+// overwrites anything, and nothing at all when FETCHPAPER_LIBRARY is set.
+//
+// Hardlinked project copies are unaffected by the move: they point at the same
+// files, not at a path. The index is rebuilt from the filesystem afterwards.
+func Migrate() (moved bool, err error) {
+	if os.Getenv("FETCHPAPER_LIBRARY") != "" {
+		return false, nil
+	}
+	old := filepath.Join(dataHome(), "fetchpaper", "inbox")
+	if _, err := os.Stat(old); err != nil {
+		return false, nil
+	}
+	if _, err := os.Lstat(Root()); err == nil {
+		return false, nil
+	}
+	if err := os.Rename(old, Root()); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // IndexPath is the cache that makes search fast. Deleting it loses nothing.

@@ -128,16 +128,16 @@ func banner(addr string) {
 	}
 
 	field("listening", path(addr), "")
-	field("inbox", path(tildeHome(library.Root())), inboxCount())
+	field("library", path(tildeHome(library.Root())), libCount())
 
 	targets := projectTargets()
 	switch len(targets) {
 	case 0:
-		field("targets", secondary("inbox only"), "no projects yet")
+		field("targets", secondary("library only"), "no projects yet")
 	case 1:
-		field("targets", secondary("inbox"), "+ 1 project")
+		field("targets", secondary("library"), "+ 1 project")
 	default:
-		field("targets", secondary("inbox"), fmt.Sprintf("+ %d projects", len(targets)))
+		field("targets", secondary("library"), fmt.Sprintf("+ %d projects", len(targets)))
 	}
 
 	fmt.Println()
@@ -145,7 +145,7 @@ func banner(addr string) {
 	fmt.Println()
 }
 
-func inboxCount() string {
+func libCount() string {
 	ix, err := index.Load()
 	if err != nil || len(ix.Entries) == 0 {
 		return "empty"
@@ -175,7 +175,7 @@ func render(e connector.Event) {
 			secondary(fmt.Sprintf("%s  %s", paper.PDFFile, humanBytes(e.Bytes))))
 
 	case connector.EventFiled:
-		where := "inbox"
+		where := "library"
 		if e.Detail != "" {
 			where = tildeHome(e.Detail)
 		}
@@ -283,13 +283,13 @@ func knownTags() []string {
 
 // ── storing ─────────────────────────────────────────────────────────────────
 
-// fileCapture writes a completed capture into the inbox, and links it into a
+// fileCapture writes a completed capture into the library, and links it into a
 // project when one was chosen in the browser. It is only ever called with a
 // document present.
 func fileCapture(c connector.Capture) error {
 	defer os.Remove(c.PDF)
 
-	dir, existed, err := storeInInbox(c.Paper, c.PDF, "connector", c.Paper.URL)
+	dir, existed, err := storeInLibrary(c.Paper, c.PDF, "connector", c.Paper.URL)
 	if err != nil {
 		return err
 	}
