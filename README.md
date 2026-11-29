@@ -1,17 +1,10 @@
 # Paper Fetch
 
-A reference manager where the papers live with the work.
+A terminal reference manager where the papers live with the work.
 
-Metadata and PDFs come from the browser, where you are already signed in. The
-papers land as plain files next to your writing. No database, nothing that
-stops making sense when the tool goes away.
-
-```bash
-fetchpaper serve          # once, in a spare terminal
-```
-
-Then hit save in your browser. The paper is identified by Zotero's ~760 site
-translators, downloaded with your own session, and filed:
+Save a paper in your browser and it lands as plain files: the original PDF,
+its text as Markdown, a readable record and a BibTeX entry. No database,
+nothing that stops making sense when the tool goes away.
 
 ```
 ~/thesis/ch3/
@@ -19,380 +12,235 @@ translators, downloaded with your own session, and filed:
     ├── contents.md            every paper here, grouped by tag
     └── He_2016_Deep_Residual_Learning_for_Image_Recognition/
         ├── paper.pdf          ┐
-        ├── fulltext.md        │ hardlinks to the one copy in your library
-        ├── info.yaml          │ — edit or retag anywhere, every project sees it
+        ├── fulltext.md        │ hardlinks to the one copy in your library:
+        ├── info.yaml          │ retag or correct it anywhere, every project sees it
         ├── ref.bib            ┘
         ├── notes.md           yours, local to this project
-        └── provenance.yaml    where all of the above came from
+        └── provenance.yaml    where it all came from
 ```
 
-Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
-[docs/CONNECTOR.md](docs/CONNECTOR.md) · [docs/STORAGE.md](docs/STORAGE.md).
+Design notes: [CONNECTOR](docs/CONNECTOR.md) · [STORAGE](docs/STORAGE.md) ·
+[ARCHITECTURE](docs/ARCHITECTURE.md) (the original plan, partly superseded).
 
-## Why
+## How it works
 
-Zotero and Mendeley keep your PDFs in an opaque store with hashed filenames
-behind a database. When the tool dies, the library is a puzzle.
+The **Zotero Connector** browser extension does the hard part: about 760 site
+translators identify the paper, and it downloads the PDF using your own login
+session. It hands both to whatever answers on `127.0.0.1:23119`, and
+fetchpaper answers. You don't need the Zotero app.
 
-Paper Fetch commits to two things:
+There are two places a paper can be:
 
-1. **The data outlasts the tool.** Every decision is tested against one
-   question: *if the binary were deleted tomorrow, what would I still have?*
-2. **Papers live with the work.** The filesystem is the organisation. Clone the
-   project on another machine and the papers come with it.
+- **The library** (`~/.local/share/fetchpaper/library`): one copy of
+  everything you own.
+- **A project**: any directory you work in. Its `literature_survey/` shelf
+  holds hardlinks into the library, plus your notes for that project.
 
-What it deliberately does *not* do is identify papers itself. Writing one site
-scraper per publisher is a treadmill, and losing that race is what makes a
-reference manager file things as `Untitled`. Zotero's community already won it,
-so acquisition is theirs and storage is ours.
+A paper attached to no project isn't pending; it's simply unattached.
 
 ## Install
 
-Needs Go 1.25+ to build, and `pdftotext` and `pdftoppm` (poppler) at runtime.
+Needs Go 1.25+ to build, and poppler (`pdftotext`, `pdftoppm`, `pdfinfo`) at
+runtime.
 
 ```bash
-sudo apt install poppler-utils      # Debian/Ubuntu
-sudo dnf install poppler-utils      # Fedora
-sudo pacman -S poppler              # Arch
-
-make install                        # builds and installs to ~/.local/bin
-fetchpaper service install          # wake on capture, sleep otherwise
+sudo apt install poppler-utils      # or: dnf install poppler-utils / pacman -S poppler
+make install                        # builds into ~/.local/bin
+fetchpaper service install          # wake on save, sleep otherwise (systemd)
 ```
 
-Then install the **Zotero Connector** browser extension. You do *not* need
-Zotero itself — the extension talks to whatever answers on `127.0.0.1:23119`,
-and fetchpaper answers.
+Then install the **Zotero Connector** extension in your browser.
 
-`fetchpaper service install` writes a systemd user socket and service. systemd
-holds the port while nothing is running and starts fetchpaper on the first
-connection from your browser; fetchpaper exits again after five idle minutes.
-Nothing stays resident. `fetchpaper service status` shows whether it is
-listening and whether it is awake, and `fetchpaper service uninstall` removes
-it. Without systemd, run `fetchpaper serve` in a terminal instead.
+`service install` sets up a systemd user socket: systemd holds the port, starts
+fetchpaper when the browser saves something, and fetchpaper exits after five
+idle minutes. `fetchpaper service status` shows its state. Without systemd, run
+`fetchpaper serve` in a terminal.
 
-**Reading.** If Okular is installed, papers open in it with `--unique`, so
-every paper you open lands in the same window. Turn on Okular's *Settings →
-Configure Okular → General → Open new files in tabs* (or
-`kwriteconfig5 --file okularpartrc --group General --key ShellOpenFileInTabs true`)
-and each one becomes a tab, switched with `Ctrl+.` and `Ctrl+,`. Set
-`FETCHPAPER_READER` to use another viewer.
+**Okular.** Papers open in Okular with `--unique`, so they share one window. To
+get one tab per paper, turn on *Settings → Configure Okular → General → Open
+new files in tabs*, or run:
 
-## Use
-
-**Capture.** Leave `fetchpaper serve` running and save from the browser. The
-extension's popup asks for tags and a note, and lists your project directories
-as destinations — so you can file a paper the moment you are looking at it, or
-leave it in the library and decide later. The popup's tag field autocompletes
-from the tags you already use, and whatever you type or pick there applies
-even after the PDF has landed: the save stays open for edits for ten minutes,
-as it does in Zotero; removing a tag in the popup removes it again.
-
-**Your tags are yours.** The page itself also supplies terms — IEEE's index
-keywords, arXiv's subject classes — which the popup never shows you. Those
-are kept as `keywords` in `info.yaml`: searchable, shown dimly in the preview,
-but never mixed into your tags, so the tag list and its autocomplete hold only
-what you chose. Type each tag and press ⏎ (or a comma); the popup treats
-spaces as part of one tag.
-
-```
-  fetchpaper  ·  connector
-  ────────────────────────────────────────────────────────
-
-  listening   127.0.0.1:23119
-  library     ~/.local/share/fetchpaper/library   24 papers
-  targets     library  + 3 projects
-
-  save from the browser · ctrl-c to stop
-
-  03:09:16  ▸ Autogenous welding in airplane construction
-              Ludwig Kuchel
-            · paper.pdf  1.3 MB
-            ✓ ~/thesis/ch3  #aerodynamics #welding
+```bash
+kwriteconfig5 --file okularpartrc --group General --key ShellOpenFileInTabs true
 ```
 
-**Browse.** `fetchpaper` with no arguments opens the browser: three columns —
-what contains you, what you are in, and what is under the cursor.
+Switch tabs with `Ctrl+.` and `Ctrl+,`. `FETCHPAPER_READER` picks a different
+viewer.
+
+## Saving papers
+
+Click the extension's save button. Its popup lets you:
+
+- **Tag** the paper. Tags autocomplete from the ones you already use. Press ⏎
+  or type a comma after each one, because spaces stay inside a tag.
+- **Write a note**: why you saved it.
+- **Pick a destination**: the library, or one of your projects.
+
+Edits in the popup still count after the PDF has landed. The save stays open
+for ten minutes, and removing a tag removes it again.
+
+**Your tags are only yours.** Publisher pages also supply their own terms
+(IEEE index keywords, arXiv subject classes). Those are kept separately as
+`keywords` in `info.yaml`: searchable and shown in the preview, but never mixed
+into your tags.
+
+**No PDF, no paper.** If the PDF doesn't arrive, nothing is saved and you're
+told so. Save the file by hand and run `fetchpaper add <file>`.
+
+## The browser
+
+Run `fetchpaper` with no arguments.
 
 ```
  fetchpaper › library                                   gl library 5   gp projects 2   gt tags 6
-   library    5 │  Numerical Analysis of Glauert Inflow Formula…  ch3 │    ┌─────────────┐
-   projects   2 │  Principles of helicopter aerodynamics…  ★2  ch4 │    │ first page  │
-   tags       6 │  What is YOLOv8: An In-Depth Exploration…    ch3 │    │ of the PDF  │
-                │  ARE No. L_E10                           ★3  ch4 │    └─────────────┘
-                │                                                   │ Numerical Analysis of Glauert
-                │                                                   │ Inflow Formula for Single-Rotor…
-                │                                                   │  Marjan Dodic et al.
-                │                                                   │  2023   journalArticle
-                │                                                   │  doi:10.3390/aerospace10030238
-                │                                                   │  dodic2023numerical
-                │                                                   │  13.5 MB · 31 pages · ~69 min read
-                │                                                   │ YOUR NOTES ──────────────────
-                │                                                   │ Newton–Raphson converges in 3–4…
-  LIBRARY ▸ 5 papers   ● 2 marked                               newest   ? help   1/5
+   library    5 │  ⠹ A Robust Controller Design Method…  ━━━──────  12s │    ┌─────────────┐
+   projects   2 │  ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ │    │ first page  │
+   tags       6 │  Numerical Analysis of Glauert Inflow…  ▌12 ★4  ch3 │    │ of the PDF  │
+                │  Principles of helicopter aerodynamics…      ★2  ch4 │    └─────────────┘
+                │  What is YOLOv8: An In-Depth Exploration…        ch3 │ Numerical Analysis of
+                │                                                       │ Glauert Inflow Formula…
+                │                                                       │  Marjan Dodic et al. · 2023
+                │                                                       │  doi:10.3390/aerospace10030238
+                │                                                       │  stopped at p. 12 of 31 ━━━━───
+                │                                                       │  #rotor  #inflow
+  LIBRARY ▸ 5 papers                                          newest   ? help   1/5
 ```
 
-**It updates live.** Leave the browser open while you save papers. The
-moment you press save, the paper appears at the top of the library with a
-moving bar and a seconds counter while your browser downloads the PDF — from
-a slow publisher that can take most of a minute. The bar shows activity, not
-a percentage, because the extension hands the PDF over only once its download
-has finished and never reports progress before that. When the PDF arrives the
-bar fills and reads `filing`, and a second later it becomes an ordinary row,
-with `arrived · <title>` in the status bar. If you are sitting at the top of the library the cursor follows it, so its
-first page and details come up on their own; if you are reading something else
-it stays where you are. Retagging or attaching from another terminal shows up
-the same way.
+The left column always holds **library**, **projects** and **tags**. In
+projects, the directory you're standing in comes first.
 
-Three roots live in the left column — **library**, **projects** and **tags** — so
-the others are always a keypress away. Open `projects` and the directory you
-are standing in comes first; open a tag and you see every paper carrying it.
-
-**Go into a paper with `l`.** The preview becomes a list of fields — title,
-authors, venue, DOI, arXiv, cite key, tags, reading status, abstract, your
-notes, BibTeX, the PDF and full-text files, where it is filed. Move between
-them with `j`/`k`; `y` copies **just that field**, and `⏎` opens it: the DOI
-in your browser, the notes in your editor, the PDF in Okular. `h` comes back
-out. So copying only the abstract is `l`, a few `j`, `y`.
-
-**`o` opens the PDF**, in Okular, straight away. `O` opens a menu of everything
-else a paper can be opened as: its web page, your notes, the full text, its
-record, its folder.
-
-**`y` is a copy menu**, each line previewing exactly what it would copy:
-
-```
-  y  cite key          dodic2023numerical
-  c  \cite{…}          \cite{dodic2023numerical}
-  b  BibTeX            @article{dodic2023numerical, …
-  r  reference         Marjan Dodic et al. (2023). Numerical Analysis of …
-  t  title · a authors · s abstract · d DOI or link · m Markdown link
-  p  PDF path          f  PDF file — paste it into mail or a file manager
-```
-
-**Mark several with `space`** (`ctrl-a` marks everything shown) and `y`, `a`,
-`r` and the ratings act on all of them: `\cite{a,b,c}` for a whole section,
-or every BibTeX entry at once.
-
-**Links are clickable.** DOIs, arXiv ids, the title and the first page itself
-are real terminal hyperlinks, and the browser takes the mouse: click a row to
-select it, click it again to go in, click a link to open it, scroll with the
-wheel. Hold shift to use the terminal's own text selection.
-
-**Reading state and ratings** live in `info.yaml`, as plain fields you can
-also edit by hand. `r` cycles *to-read → reading → read*, and `1`–`5` rate
-(`0` clears). Opening an unread paper with `o` marks it *reading*. The paper's
-icon takes the colour of its state, and ratings show beside it.
-
-**Bookmarks come from Okular.** Okular already remembers the page you were on
-when you closed a paper, and reopens there. fetchpaper reads that record, so a
-paper you are partway through shows a bookmark and the page in the list, and
-*stopped at p. 12 of 31* with a progress bar in the preview. Nothing to set:
-read, close, and the bookmark moves. Papers marked read stop showing it.
-
-**Tags in the browser: `t`.** The paper's tags appear as chips. Type, and the
-tags you already use are suggested, most used first, with the best match
-ghosted after the cursor; `tab` takes it, `⏎` adds what you typed, `⌫` on an
-empty line drops the last tag, and `⏎` on an empty line saves. With papers
-marked, the tags are added to all of them.
-
-**Citations: `c`.** A column opens on the right listing everything the paper
-cites, most cited first, and `tab` switches to the papers that cite it. Each
-shows title, authors, year and how often it is cited; ones already in your
-library are ticked. `y` copies *Title — Authors* ready to paste into a search,
-`Y` the title alone, `⏎` opens its DOI, `s` searches Google Scholar for it.
-The lists come from [OpenAlex](https://openalex.org), an open index that has
-reference lists even for publishers that hide them elsewhere. They are fetched
-once and kept beside the paper as `citations.json`, so the second look is
-instant and works offline; `R` refreshes. Only the paper's DOI is sent.
-OpenAlex's free tier is a small daily budget shared per network address; if
-you ever exhaust it, a free key goes in `FETCHPAPER_OPENALEX_KEY`.
-
-In the library, each paper carries, in small, the projects it is filed in. The
-preview also gives its size, page count and reading time, and when a search
-matched the full text rather than the title, the passage it matched.
+- **It updates live.** Press save in the browser and the paper appears at the
+  top straight away, with a moving bar while the browser downloads the PDF.
+  It's a moving bar, not a percentage: the extension never reports how far
+  its download has got.
+- **`o` opens the PDF in Okular.** Opening an unread paper marks it *reading*.
+- **Bookmarks are automatic.** Okular remembers the page you closed a paper
+  on. fetchpaper reads that and shows *stopped at p. 12 of 31*.
+- **`l` goes into a paper.** It shows each field: title, authors, DOI,
+  abstract, notes, BibTeX, files. `y` copies just the selected field and `⏎`
+  opens it.
+- **`y` is a copy menu**: cite key, `\cite{…}`, BibTeX, a formatted reference,
+  title, authors, abstract, DOI link, Markdown link, the PDF path, or the PDF
+  file itself.
+- **`t` edits tags**, with completion from the tags you use.
+- **`c` shows citations.** A column on the right lists what the paper cites,
+  and `tab` switches to what cites it. Papers you already own are ticked.
+  `y` copies *Title — Authors* for a web search, `⏎` opens the DOI, `s`
+  searches Google Scholar.
+- **`space` marks papers**, so copying, tagging, attaching, status and ratings
+  apply to all of them at once.
+- **Links are clickable** and the mouse works. Hold shift to use your
+  terminal's own text selection.
 
 | key | does |
 |---|---|
-| `j` `k` `↑` `↓` | move · `gg` / `G` top and bottom · `ctrl-d` `ctrl-u` half a page |
-| `l` `→` `⏎` | go in — on a paper, into its fields |
-| `h` `←` `esc` | go back |
+| `j` `k` · `gg` `G` · `ctrl-d` `ctrl-u` | move |
+| `l` `⏎` · `h` `esc` | go in · go back |
 | `gl` `gp` `gt` `tab` | library · projects · tags |
 | `/` | search |
-| `o` | **open the PDF in Okular** |
-| `O` | open… link, notes, full text, record, folder |
-| `y` | copy… — or, on a field, copy that field |
-| `space` `ctrl-a` | mark · mark everything shown |
+| `o` · `O` | open the PDF in Okular · open something else |
+| `y` | copy menu, or copy the selected field |
+| `t` | edit tags |
+| `c` | citations |
 | `r` · `1`–`5` `0` | reading status · rating |
-| `t` | edit tags, with completion |
-| `c` | citations — what it cites, and with `tab` what cites it |
-| `a` | attach to this directory's shelf |
-| `d` | remove from this project · forget from the library |
-| `n` `e` | edit notes · edit `info.yaml` |
-| `s` `p` | cycle sort · show or hide the first page |
+| `space` `ctrl-a` | mark · mark all |
+| `a` · `d` | attach here · remove / forget |
+| `n` · `e` | edit notes · edit `info.yaml` |
+| `s` · `p` | sort · hide the first page |
 | `?` `R` `q` | help · reload · quit |
 
-Nothing paints a background except cursor bars, pills and panels, so a
-transparent terminal stays transparent.
+### Search
 
-**Search** is fuzzy over title, authors, journal and tags, and over the full
-text, loaded in the background. Title hits outrank body hits. Prefixed terms
-filter exactly, and combine:
+Search covers titles, authors, journals, tags, keywords and the full text.
+Prefixes narrow it down, and you can combine them:
 
 ```
-fetchpaper library "inflow a:dodic j:aerospace y:2015-2023 rt:>=3 is:unread has:notes"
+inflow a:dodic y:2015-2023 rt:>=3 is:unread has:notes
 ```
 
 | prefix | matches |
 |---|---|
-| `a:` `author:` | an author |
-| `j:` `journal:` | a journal or venue |
-| `tag:` `t:` | one of your tags |
+| `a:` | author |
+| `j:` | journal or venue |
+| `t:` | one of your tags |
 | `kw:` | a publisher keyword |
-| `type:` | an item type, such as `report` or `preprint` |
-| `y:2020` `y:>2015` `y:2015-2023` | a year, or a range |
-| `rt:4` `rt:>=3` | a rating |
-| `is:read` `is:unread` `is:reading` `is:to-read` `is:rated` | reading state |
-| `has:notes` `has:abstract` `has:doi` `has:arxiv` | what is present |
+| `type:` | item type: `report`, `preprint`… |
+| `y:2020` `y:>2015` `y:2015-2023` | year |
+| `rt:4` `rt:>=3` | rating |
+| `is:read` `is:unread` `is:reading` `is:to-read` | reading state |
+| `has:notes` `has:abstract` `has:doi` `has:arxiv` | what's present |
 
-The design takes from [bibiman](https://codeberg.org/lukeflo/bibiman) — the
-copy and open menus, and a tags list to browse by — and from
-[BibTUI](https://github.com/tgoelles/bib_tui): reading state and ratings kept
-in the record itself, the prefixed search syntax, and an OSC 52 clipboard
-fallback, so copying works over SSH where there is no clipboard tool.
+### Citations
 
-**Attach.** A paper in the library is attached to a project by naming it, or
-with `a` in the browser:
+Citations come from [OpenAlex](https://openalex.org), a free, open index that
+has reference lists even for publishers that hide them elsewhere. Only the
+paper's DOI is sent. Each list is fetched once and saved beside the paper as
+`citations.json`, so later looks are instant and work offline (`R` refreshes).
+The free tier has a small daily budget shared per network address; if you run
+out, put a free key in `FETCHPAPER_OPENALEX_KEY`.
+
+## Command line
 
 ```bash
 cd ~/thesis/ch3
-fetchpaper add glauert
-fetchpaper add -tag rotor,inflow glauert     # tag it while you are at it
+fetchpaper add glauert                     # attach a library paper to this project
+fetchpaper add -tag rotor,inflow glauert   # and tag it
+fetchpaper add 10.1177/0278364913495721    # or fetch by DOI, arXiv id, URL or file
+fetchpaper remove glauert                  # off this project; the library keeps it
+fetchpaper forget glauert                  # out of the library; project copies keep working
 ```
 
-It lands on the project's shelf, `literature_survey/`, as hardlinks — the
-original PDF and its Markdown, one copy on disk however many projects cite it —
-and `literature_survey/contents.md` gains an entry.
-
-**Remove.** Inside a project, `d` in the browser — or:
+`remove` and `forget` ask before doing anything, and say what they'll touch,
+including notes you'd lose.
 
 ```bash
-fetchpaper remove glauert        # off this project's shelf; the library keeps it
-fetchpaper forget glauert        # out of the library; project copies keep working
+fetchpaper show | open | notes [terms]     # one paper: details, PDF, your notes
+fetchpaper list [terms] [-tag T] [-l]      # list papers
+fetchpaper search <terms>
+fetchpaper tags                            # your tags, by frequency
+fetchpaper tag <tag>... [-- dir]           # add tags (-tag removes)
+fetchpaper status                          # what's here, and whether serve is up
+fetchpaper contents [dir]                  # refresh contents.md
+fetchpaper export [terms]                  # BibTeX
+fetchpaper reindex                         # rebuild the index from disk
+fetchpaper doctor                          # papers needing attention
 ```
 
-Both ask first and say exactly what they will touch, including any notes you
-would lose. Without a terminal they refuse unless given `-y`.
+## Your files
 
-**Without a browser.** A link, an identifier or a file works from the terminal:
+- **Hardlinks, not copies.** The PDF, `fulltext.md`, `info.yaml` and `ref.bib`
+  exist once on disk, with a name in the library and a name in each project.
+  `git`, `cp`, `tar` and `rsync` carry the real content, so a copied project
+  needs no library.
+- **`info.yaml` is plain YAML**, and yours to edit. When fetchpaper changes
+  tags, status or rating, it edits that one line in place, keeping your
+  comments and any fields it doesn't know.
+- **`notes.md`** belongs to its project. Nothing overwrites what you've
+  written in it.
+- **`contents.md`** is only ever added to. Prose and sections you write in it
+  are left alone.
+- **`.index.json`** in the library is only a cache. Delete it and run
+  `fetchpaper reindex`.
+- `thumb.png` (the first page) and `citations.json` are caches too.
+  `.pending/` holds markers for downloads still in progress.
 
-```bash
-fetchpaper add https://arxiv.org/abs/2006.11239
-fetchpaper add 10.1177/0278364913495721
-fetchpaper add ~/Downloads/some-paper.pdf
-```
-
-**Read**
-
-```bash
-fetchpaper show [terms]                  everything known about one paper
-fetchpaper open [terms]                  open the PDF
-fetchpaper notes [terms]                 edit your notes in $EDITOR
-```
-
-**Organise**
-
-```bash
-fetchpaper list [terms] [-tag T] [-l]    list papers
-fetchpaper search <terms>                search everything you own
-fetchpaper tags                          every tag, by frequency
-fetchpaper tag <tag>... [-- dir]         add or remove tags (-tag removes)
-fetchpaper status                        what is here, and whether serve is up
-```
-
-**Maintain**
-
-```bash
-fetchpaper contents [dir]                refresh contents.md in a directory
-fetchpaper export [terms]                print BibTeX for a whole corpus
-fetchpaper reindex                       rebuild the index from disk
-fetchpaper doctor                        report papers needing attention
-```
-
-Output is themed with [Rosé Pine](https://rosepinetheme.com), degrading from
-truecolor to 256 colours to plain text. It paints no background, so a
-transparent terminal stays transparent. `NO_COLOR` and `FETCHPAPER_COLOR=never`
-disable it; piped output is never coloured.
-
-## Where things live
-
-| | Path | Holds |
-|---|---|---|
-| **Library** | `~/.local/share/fetchpaper/library` | one copy of everything you own |
-| **Project** | `<project>/literature_survey/` | hardlinks to it, `contents.md`, your notes |
-
-Override the library with `FETCHPAPER_LIBRARY`.
-
-A paper attached to no project is not pending — it is simply unattached.
-
-Projects hold **hardlinks**, not copies and not symlinks. The PDF, the extracted
-Markdown, `info.yaml` and `ref.bib` exist once on disk with a name in the library
-and a name in each project. `git`, `cp`, `tar` and `rsync` all carry the
-content, so a cloned project needs no library; and because the record is shared,
-retagging or correcting a paper anywhere is seen everywhere. `notes.md` is the
-one file that belongs to the project alone.
-
-Each paper also gets a `thumb.png` of its first page in the library, made once
-for the browser's preview, and a `citations.json` the first time you open its
-citations. While a PDF is still downloading, `serve` keeps a small marker in
-`<library>/.pending/` for the browser's progress row; it is never a paper and
-is cleared when the save finishes or fails.
-
-## No document, no save
-
-A capture without its PDF is a failure, reported as one. Nothing is written: no
-directory, no metadata, no index entry.
-
-This is deliberate. Metadata without the document is a green tick over an empty
-folder, which is worse than an error because you only discover it later. If a
-download fails, the browser says so, and the recovery is to save the file by
-hand and run `fetchpaper add <the file>`.
-
-## contents.md
-
-Every directory you file papers into gets a `contents.md`: a table of contents
-grouped by tag, carrying each paper's title, authors, abstract and BibTeX. Open
-the directory on GitHub, in Obsidian, or in `less`, and the reading list is
-right there without running anything.
-
-**The file is appended to, never regenerated.** New papers are inserted under
-their tag; everything already written — including prose you add yourself, and
-sections you invent — is left byte for byte alone. Each entry is claimed by an
-HTML comment, which is how the tool knows what it has already written.
-
-```bash
-fetchpaper contents          # this directory
-fetchpaper contents ~/thesis/ch3
-```
-
-## Your edits are safe
-
-`info.yaml` is written once and never rewritten. Machine-managed state lives in
-`provenance.yaml` instead. Attaching a paper to a project you already have it in
-will not touch your `notes.md`.
-
-The index at `<library>/.index.json` is a cache. Delete it and run
-`fetchpaper reindex`; nothing is lost, because nothing lives only there.
+`FETCHPAPER_LIBRARY` moves the library. Colours follow
+[Rosé Pine](https://rosepinetheme.com); `NO_COLOR` or `FETCHPAPER_COLOR=never`
+turns them off.
 
 ## Status
 
-Working: capture through the Zotero Connector, wake-on-demand via systemd,
-the browser, project shelves with hardlinks, `contents.md`, search, removal,
-export, and the terminal-only acquisition path (arXiv, Crossref, OpenAlex).
+Working: saving from the browser, wake-on-demand, the browser, project shelves,
+tags and keywords, reading state and Okular bookmarks, citations, search,
+`contents.md`, export, and fetching from the terminal.
 
-Not built: harvesting Okular highlights back into the library. Okular stores
-highlights as page geometry rather than text, so recovering what was
-highlighted means intersecting those regions with the PDF's word positions —
-real work, deliberately left for later.
+Not built: pulling Okular highlights back into the library. Okular stores
+highlights as page regions rather than text, so recovering the words means
+matching those regions against the PDF's text layout.
+
+Ideas taken from [bibiman](https://codeberg.org/lukeflo/bibiman) (copy and
+open menus, browsing by tag) and [BibTUI](https://github.com/tgoelles/bib_tui)
+(status and ratings in the record, prefixed search, OSC 52 clipboard).
 
 ## License
 
