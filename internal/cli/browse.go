@@ -153,11 +153,7 @@ func cmdBrowse(args []string) error {
 	cwd, _ := os.Getwd()
 	b.cwd = projectRoot(cwd)
 	for _, e := range ix.Entries {
-		it := &item{e: e}
-		it.meta = strings.ToLower(strings.Join([]string{
-			e.Title, e.Authors, e.Journal, strings.Join(e.Tags, " "),
-			e.DOI, e.ArxivID, fmt.Sprint(e.Year),
-		}, " "))
+		it := &item{e: e, meta: lowerMeta(e)}
 		b.all = append(b.all, it)
 	}
 	b.buildProjects()
@@ -319,6 +315,7 @@ func (b *browser) loadBodies() {
 type filters struct {
 	free    []string
 	tag     []string
+	kw      []string
 	author  []string
 	journal []string
 	typ     []string
@@ -342,6 +339,8 @@ func parseQuery(q string) filters {
 		switch strings.ToLower(k) {
 		case "tag", "t", "#":
 			f.tag = append(f.tag, v)
+		case "kw", "keyword", "k":
+			f.kw = append(f.kw, v)
 		case "author", "by", "a":
 			f.author = append(f.author, v)
 		case "j", "journal", "venue":
@@ -401,14 +400,12 @@ func (f filters) match(it *item) (int, bool) {
 		return true
 	}
 	for _, want := range f.tag {
-		hit := false
-		for _, t := range e.Tags {
-			if strings.Contains(strings.ToLower(t), want) {
-				hit = true
-				break
-			}
+		if !anyContains(e.Tags, want) {
+			return 0, false
 		}
-		if !hit {
+	}
+	for _, want := range f.kw {
+		if !anyContains(e.Keywords, want) {
 			return 0, false
 		}
 	}
@@ -759,4 +756,13 @@ func (b *browser) printPlain() error {
 		}
 	}
 	return nil
+}
+
+func anyContains(list []string, want string) bool {
+	for _, t := range list {
+		if strings.Contains(strings.ToLower(t), want) {
+			return true
+		}
+	}
+	return false
 }

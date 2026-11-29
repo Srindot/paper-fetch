@@ -49,7 +49,11 @@ type Paper struct {
 	Pages     string `yaml:"pages,omitempty"`
 	Publisher string `yaml:"publisher,omitempty"`
 
-	Tags []string `yaml:"tags,omitempty"`
+	// Tags are yours: typed in the browser popup or added with t. Keywords
+	// are the publisher's, as the page supplied them — searchable, shown,
+	// but kept out of your tags so they do not bury the ones you chose.
+	Tags     []string `yaml:"tags,omitempty"`
+	Keywords []string `yaml:"keywords,omitempty"`
 
 	// Reading state and a 1–5 rating, kept in the record itself rather than a
 	// database: a hand-edited "status: read" is as good as one set by the tool.

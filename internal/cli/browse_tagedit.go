@@ -177,10 +177,7 @@ func (b *browser) saveTags(te *tagEditor) {
 			return
 		}
 		it.e.Tags = append([]string{}, tags...)
-		it.meta = strings.ToLower(strings.Join([]string{
-			it.e.Title, it.e.Authors, it.e.Journal, strings.Join(it.e.Tags, " "),
-			it.e.DOI, it.e.ArxivID, fmt.Sprint(it.e.Year),
-		}, " "))
+		it.meta = lowerMeta(it.e)
 		b.forgetPaper(it)
 	}
 	refreshIndex()

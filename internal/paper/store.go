@@ -149,14 +149,21 @@ func UpdateInfo(dir string, edit func(m *yaml.Node) error) error {
 }
 
 // SetTags replaces a record's tags, leaving every other line as it was.
-func SetTags(dir string, tags []string) error {
+func SetTags(dir string, tags []string) error { return SetList(dir, "tags", tags) }
+
+// SetKeywords replaces the publisher keywords in place.
+func SetKeywords(dir string, kw []string) error { return SetList(dir, "keywords", kw) }
+
+// SetList replaces one list field in info.yaml in place, removing the field
+// when the list is empty.
+func SetList(dir, key string, tags []string) error {
 	return UpdateInfo(dir, func(m *yaml.Node) error {
 		seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 		for _, t := range tags {
 			seq.Content = append(seq.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: t})
 		}
 		for i := 0; i+1 < len(m.Content); i += 2 {
-			if m.Content[i].Value == "tags" {
+			if m.Content[i].Value == key {
 				if len(tags) == 0 {
 					m.Content = append(m.Content[:i], m.Content[i+2:]...)
 				} else {
@@ -167,7 +174,7 @@ func SetTags(dir string, tags []string) error {
 		}
 		if len(tags) > 0 {
 			m.Content = append(m.Content,
-				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tags"}, seq)
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, seq)
 		}
 		return nil
 	})

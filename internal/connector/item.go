@@ -122,9 +122,13 @@ func toPaper(it Item) *paper.Paper {
 		}
 	}
 
+	// Tags on a translated item are the page's own keywords — IEEE's index
+	// terms, arXiv's subject classes. They describe how the publisher filed
+	// the paper, not why you saved it, so they are kept as keywords and your
+	// tags start empty.
 	for _, t := range it.Tags {
 		if v := strings.TrimSpace(t.Tag); v != "" {
-			p.Tags = append(p.Tags, v)
+			p.Keywords = append(p.Keywords, v)
 		}
 	}
 

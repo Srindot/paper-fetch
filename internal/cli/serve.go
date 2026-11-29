@@ -312,8 +312,13 @@ func fileCapture(c connector.Capture) (string, error) {
 	}
 	if existed {
 		// Deliberately dumb about duplicates: keep what is on disk and carry
-		// on. See docs/STORAGE.md.
+		// on. See docs/STORAGE.md. Tags typed for this save still count.
 		if known, err := paper.LoadInfo(dir); err == nil {
+			if merged := applyTagChange(known.Tags, c.Paper.Tags, nil); len(merged) != len(known.Tags) {
+				if paper.SetTags(dir, merged) == nil {
+					known.Tags = merged
+				}
+			}
 			c.Paper = known
 		}
 	}
@@ -336,12 +341,20 @@ func fileCapture(c connector.Capture) (string, error) {
 func reviseCapture(r connector.Revision) error {
 	defer refreshIndex()
 
-	if err := paper.SetTags(r.Dir, r.Tags); err != nil {
-		return err
-	}
 	p, err := paper.LoadInfo(r.Dir)
 	if err != nil {
 		return err
+	}
+	// Apply what changed in the popup, not the popup's list wholesale: the
+	// paper may already carry tags the popup never knew about (a paper you
+	// owned before, or one tagged with t meanwhile), and those stay.
+	added := minusFold(r.Tags, r.PrevTags)
+	removed := minusFold(r.PrevTags, r.Tags)
+	if len(added) > 0 || len(removed) > 0 {
+		p.Tags = applyTagChange(p.Tags, added, removed)
+		if err := paper.SetTags(r.Dir, p.Tags); err != nil {
+			return err
+		}
 	}
 
 	if r.Target != r.Previous {
@@ -370,6 +383,37 @@ func reviseCapture(r connector.Revision) error {
 		seedNote(dir, p.Title, r.PrevNote, r.Note)
 	}
 	return nil
+}
+
+// applyTagChange returns have without remove, plus add, each tag once
+// whatever its case, in the order first seen.
+func applyTagChange(have, add, remove []string) []string {
+	gone := map[string]bool{}
+	for _, t := range remove {
+		gone[strings.ToLower(t)] = true
+	}
+	var kept []string
+	for _, t := range have {
+		if !gone[strings.ToLower(t)] {
+			kept = append(kept, t)
+		}
+	}
+	return dedupeFold(append(kept, add...))
+}
+
+// minusFold is a without b, ignoring case.
+func minusFold(a, b []string) []string {
+	in := map[string]bool{}
+	for _, t := range b {
+		in[strings.ToLower(t)] = true
+	}
+	var out []string
+	for _, t := range a {
+		if !in[strings.ToLower(t)] {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // seedNote writes the note typed in the browser into notes.md, but only while

@@ -116,12 +116,20 @@ arbitrary URLs on behalf of a web page.
    The popup stays open after the PDF lands, and that is when most people
    type tags, so `updateSession` keeps working after the paper is filed: the
    session lives on for ten minutes and each update is applied to the paper
-   on disk — tags rewritten, a newly picked project attached (and an
-   unpicked one detached), the note written into `notes.md` while it still
-   holds only what the browser put there. Typed tags replace earlier typed
-   tags; the translator's own tags are always kept, as in Zotero's
-   `saveSession.js`. Closing the session at filing time, as the first version
-   did, answered every late edit with `SESSION_NOT_FOUND` and lost the tags.
+   on disk — the tag change applied, a newly picked project attached (and
+   an unpicked one detached), the note written into `notes.md` while it
+   still holds only what the browser put there. Each update is applied as a
+   change against the previous one (tags added, tags removed), never as a
+   wholesale replacement, so tags the paper already had — saved before, or
+   added with `t` — survive. Closing the session at filing time, as the first
+   version did, answered every late edit with `SESSION_NOT_FOUND` and lost
+   the tags.
+
+   The translator's own tags on an item (IEEE index terms, arXiv subject
+   classes) are not tags in our sense: they are stored as `keywords` in
+   `info.yaml`, and the user's tags are only what was typed. Zotero keeps
+   them as "automatic" tags beside the manual ones; mixed into one list they
+   buried the few tags actually chosen.
 
    `getSelectedCollection` offers existing tags for the popup's autocomplete
    as `{"L1": [{"tag": "…", "type": 0}, …]}`, the shape `Zotero.Tags.getAll`

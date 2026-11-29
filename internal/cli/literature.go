@@ -101,7 +101,7 @@ func matchLocal(dir, query string) []string {
 		if err != nil {
 			continue
 		}
-		hay := strings.ToLower(p.Title + " " + p.AuthorLine() + " " + strings.Join(p.Tags, " "))
+		hay := strings.ToLower(p.Title + " " + p.AuthorLine() + " " + strings.Join(p.Tags, " ") + " " + strings.Join(p.Keywords, " "))
 		if matchesAllTerms(hay, terms) {
 			hits = append(hits, full)
 		}
@@ -143,6 +143,9 @@ func cmdShow(args []string) error {
 
 	if p.Journal != "" {
 		fmt.Printf("%s\n", accent(p.Journal))
+	}
+	if len(p.Keywords) > 0 {
+		fmt.Printf("%s\n", dim(strings.Join(p.Keywords, " · ")))
 	}
 	if len(p.Tags) > 0 {
 		fmt.Printf("%s\n", tagged("#"+strings.Join(p.Tags, " #")))

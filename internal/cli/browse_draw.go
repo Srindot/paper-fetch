@@ -827,6 +827,21 @@ func (b *browser) previewPaper(c *canvas, r rect, it *item) *placement {
 		}
 		y++
 	}
+	// The publisher's keywords, quietly: they help you find a paper but
+	// they are not your tags. Two lines at most.
+	if len(it.e.Keywords) > 0 && y < r.y+r.h {
+		c.put(r.x, y, g.journal, fgs(muted), lim)
+		for i, line := range wrapLines(strings.Join(it.e.Keywords, " · "), r.w-3, 2) {
+			if y+i >= r.y+r.h {
+				break
+			}
+			c.put(r.x+3, y+i, line, style{fg: muted, hasFg: true, italic: true}, lim)
+			if i == 1 {
+				y++
+			}
+		}
+		y++
+	}
 
 	// The bottom of the preview, allocated from the bottom up: where it is
 	// filed always shows; your notes come next, because they are yours; the

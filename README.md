@@ -85,8 +85,14 @@ as destinations — so you can file a paper the moment you are looking at it, or
 leave it in the library and decide later. The popup's tag field autocompletes
 from the tags you already use, and whatever you type or pick there applies
 even after the PDF has landed: the save stays open for edits for ten minutes,
-as it does in Zotero. Tags you add join the ones the publisher's page
-supplied; removing one in the popup removes it again.
+as it does in Zotero; removing a tag in the popup removes it again.
+
+**Your tags are yours.** The page itself also supplies terms — IEEE's index
+keywords, arXiv's subject classes — which the popup never shows you. Those
+are kept as `keywords` in `info.yaml`: searchable, shown dimly in the preview,
+but never mixed into your tags, so the tag list and its autocomplete hold only
+what you chose. Type each tag and press ⏎ (or a comma); the popup treats
+spaces as part of one tag.
 
 ```
   fetchpaper  ·  connector
@@ -240,7 +246,8 @@ fetchpaper library "inflow a:dodic j:aerospace y:2015-2023 rt:>=3 is:unread has:
 |---|---|
 | `a:` `author:` | an author |
 | `j:` `journal:` | a journal or venue |
-| `tag:` `t:` | a tag |
+| `tag:` `t:` | one of your tags |
+| `kw:` | a publisher keyword |
 | `type:` | an item type, such as `report` or `preprint` |
 | `y:2020` `y:>2015` `y:2015-2023` | a year, or a range |
 | `rt:4` `rt:>=3` | a rating |

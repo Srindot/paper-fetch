@@ -32,12 +32,11 @@ type session struct {
 
 	order []string                // connector keys, in arrival order
 	items map[string]*paper.Paper // connector key -> record
-	auto  map[string][]string     // connector key -> tags the translator supplied
 	pdfs  map[string]string       // connector key -> staged file
 
 	target string
 	note   string
-	tags   []string // typed in the popup; replaces earlier typed tags, never the automatic ones
+	tags   []string // typed in the popup: the whole current set, as the popup sends it
 
 	done    bool
 	filed   map[string]string // connector key -> library directory
@@ -49,7 +48,6 @@ func newSession(id string) *session {
 		id:      id,
 		created: time.Now(),
 		items:   map[string]*paper.Paper{},
-		auto:    map[string][]string{},
 		pdfs:    map[string]string{},
 		filed:   map[string]string{},
 	}
@@ -62,7 +60,6 @@ func (s *session) addItem(key string, p *paper.Paper) {
 		s.order = append(s.order, key)
 	}
 	s.items[key] = p
-	s.auto[key] = append([]string{}, p.Tags...)
 }
 
 func (s *session) attach(key, staged string) {
@@ -76,20 +73,13 @@ func (s *session) attach(key, staged string) {
 
 // revise applies an updateSession payload. The popup always sends its whole
 // state, so the destination, note and typed tags it carries are the current
-// truth: typed tags replace earlier typed tags (removing one in the popup
-// removes it here), while the translator's own tags are kept, as Zotero does.
+// truth: removing a tag in the popup removes it here.
 func (s *session) revise(target, note string, tags []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.target = target
 	s.note = note
 	s.tags = tags
-}
-
-// tagsFor is the full tag list of one item: automatic, then typed.
-// Caller holds the lock.
-func (s *session) tagsFor(key string) []string {
-	return dedupe(append(append([]string{}, s.auto[key]...), s.tags...))
 }
 
 // complete returns the captures that have both a record and a document, which
@@ -104,7 +94,7 @@ func (s *session) complete() []Capture {
 			continue
 		}
 		p := s.items[key]
-		p.Tags = s.tagsFor(key)
+		p.Tags = dedupe(append([]string{}, s.tags...))
 		out = append(out, Capture{
 			Key:    s.id + "/" + key,
 			Paper:  p,

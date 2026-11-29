@@ -107,6 +107,9 @@ func (b *browser) fields(it *item) []field {
 	if len(p.Tags) > 0 {
 		add(field{key: "tags", label: "tags", icon: g.tag, h: iris, value: strings.Join(p.Tags, ", ")})
 	}
+	if len(p.Keywords) > 0 {
+		add(field{key: "keywords", label: "keywords", icon: g.journal, h: muted, value: strings.Join(p.Keywords, ", ")})
+	}
 
 	state := ""
 	if p.Status != "" {

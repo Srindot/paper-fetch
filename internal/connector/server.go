@@ -66,7 +66,8 @@ type Capture struct {
 type Revision struct {
 	Dir      string       // the paper in the library
 	Paper    *paper.Paper // as filed
-	Tags     []string     // the complete list now: automatic and typed
+	Tags     []string     // typed in the popup now
+	PrevTags []string     // typed in the popup before this edit: the change is Tags minus PrevTags, and back
 	Target   string       // project directory now, or "" for the library alone
 	Previous string       // project directory it was filed into
 	Note     string
@@ -511,9 +512,10 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	sess.mu.Lock()
 	previous, prevNote := sess.target, sess.note
+	prevTags := append([]string{}, sess.tags...)
 	sess.mu.Unlock()
 	sess.revise(targetDir(req.Target), req.Note, parseTags(req.Tags))
-	if !s.revisePast(sess, previous, prevNote) {
+	if !s.revisePast(sess, previous, prevNote, prevTags) {
 		s.finish(sess)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{})
@@ -591,7 +593,7 @@ func (s *Server) finish(sess *session) {
 // revisePast applies the popup's current state to papers the session has
 // already filed, and reports whether there were any. previous is the
 // destination they were filed into.
-func (s *Server) revisePast(sess *session, previous, prevNote string) bool {
+func (s *Server) revisePast(sess *session, previous, prevNote string, prevTags []string) bool {
 	sess.filing.Lock() // wait out a filing in progress
 	defer sess.filing.Unlock()
 
@@ -608,7 +610,7 @@ func (s *Server) revisePast(sess *session, previous, prevNote string) bool {
 		}
 		p := sess.items[key]
 		revs = append(revs, Revision{
-			Dir: dir, Paper: p, Tags: sess.tagsFor(key),
+			Dir: dir, Paper: p, Tags: append([]string{}, sess.tags...), PrevTags: prevTags,
 			Target: sess.target, Previous: previous, Note: sess.note, PrevNote: prevNote,
 		})
 	}

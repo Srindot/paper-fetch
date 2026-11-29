@@ -412,8 +412,12 @@ func TestTagsFromThePopupReachTheCapture(t *testing.T) {
 	if c.Note == "" {
 		t.Error("the note typed in the popup should survive")
 	}
-	if !contains(c.Paper.Tags, "welding") || !contains(c.Paper.Tags, "aerodynamics") {
-		t.Errorf("tags = %v, want both the translator's and the user's", c.Paper.Tags)
+	// Your tags are what you typed; the page's own go to keywords.
+	if len(c.Paper.Tags) != 1 || c.Paper.Tags[0] != "welding" {
+		t.Errorf("tags = %v, want only what was typed", c.Paper.Tags)
+	}
+	if !contains(c.Paper.Keywords, "aerodynamics") || contains(c.Paper.Tags, "aerodynamics") {
+		t.Errorf("keywords = %v, tags = %v: the translator's tags are keywords", c.Paper.Keywords, c.Paper.Tags)
 	}
 }
 
@@ -461,19 +465,20 @@ func TestTagsTypedAfterFilingAreApplied(t *testing.T) {
 	if r.Dir != "/library/Autogenous welding in airplane construction" {
 		t.Errorf("dir = %q", r.Dir)
 	}
-	for _, want := range []string{"aerodynamics", "welding", "history"} {
-		if !contains(r.Tags, want) {
-			t.Errorf("tags = %v, missing %q", r.Tags, want)
-		}
+	if len(r.Tags) != 2 || len(r.PrevTags) != 0 {
+		t.Errorf("revision tags %v prev %v, want [welding history] from []", r.Tags, r.PrevTags)
+	}
+	if contains(r.Tags, "aerodynamics") {
+		t.Errorf("the page's keyword leaked into your tags: %v", r.Tags)
 	}
 
-	// Removing a typed tag in the popup removes it; the translator's stay.
+	// Removing a typed tag in the popup: the revision says what it was before.
 	hs.post("/connector/updateSession", map[string]any{
 		"sessionID": "s5", "target": "L1", "note": "", "tags": []string{"history"},
 	}, nil)
 	last := hs.revised[len(hs.revised)-1]
-	if contains(last.Tags, "welding") || !contains(last.Tags, "history") || !contains(last.Tags, "aerodynamics") {
-		t.Errorf("tags after removing one = %v", last.Tags)
+	if strings.Join(last.Tags, ",") != "history" || strings.Join(last.PrevTags, ",") != "welding,history" {
+		t.Errorf("after removing one: tags %v prev %v", last.Tags, last.PrevTags)
 	}
 }
 

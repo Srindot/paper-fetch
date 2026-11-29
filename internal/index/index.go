@@ -29,6 +29,7 @@ type Entry struct {
 	ArxivID     string    `json:"arxiv_id,omitempty"`
 	Journal     string    `json:"journal,omitempty"`
 	Tags        []string  `json:"tags,omitempty"`
+	Keywords    []string  `json:"keywords,omitempty"`
 	LibraryPath string    `json:"library_path,omitempty"`
 	UsedIn      []string  `json:"used_in,omitempty"`
 	AddedAt     time.Time `json:"added_at,omitempty"`
@@ -140,6 +141,7 @@ func EntryFor(p *paper.Paper, pr *paper.Provenance, libPath string) Entry {
 		ArxivID:     p.ArxivID,
 		Journal:     p.Journal,
 		Tags:        p.Tags,
+		Keywords:    p.Keywords,
 		LibraryPath: libPath,
 		Status:      p.Status,
 		Rating:      p.Rating,
@@ -215,7 +217,7 @@ func (ix *Index) Search(query string) []Entry {
 	var out []Entry
 	for _, e := range ix.All() {
 		hay := strings.ToLower(strings.Join([]string{
-			e.Title, e.Authors, e.Journal, strings.Join(e.Tags, " "), e.DOI, e.ArxivID,
+			e.Title, e.Authors, e.Journal, strings.Join(e.Tags, " "), strings.Join(e.Keywords, " "), e.DOI, e.ArxivID,
 		}, " "))
 		if matchesAll(hay, terms) {
 			out = append(out, e)

@@ -708,8 +708,14 @@ func (b *browser) doEditInfo() {
 
 func lowerMeta(e index.Entry) string {
 	s := e.Title + " " + e.Authors + " " + e.Journal + " " + e.DOI + " " + e.ArxivID
+	if e.Year > 0 {
+		s += " " + strconv.Itoa(e.Year)
+	}
 	for _, t := range e.Tags {
 		s += " " + t
+	}
+	for _, k := range e.Keywords {
+		s += " " + k
 	}
 	return toLower(s)
 }

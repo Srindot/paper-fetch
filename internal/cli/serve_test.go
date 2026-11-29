@@ -32,10 +32,10 @@ func capture(t *testing.T, target, note string) (string, *paper.Paper) {
 		t.Fatal(err)
 	}
 	p := &paper.Paper{
-		Title:   "Autogenous welding in airplane construction",
-		Year:    1929,
-		Authors: []paper.Author{{Family: "Kuchel", Given: "Ludwig"}},
-		Tags:    []string{"aerodynamics"},
+		Title:    "Autogenous welding in airplane construction",
+		Year:     1929,
+		Authors:  []paper.Author{{Family: "Kuchel", Given: "Ludwig"}},
+		Keywords: []string{"aerodynamics"},
 	}
 	dir, err := fileCapture(connector.Capture{Key: "s/a", Paper: p, PDF: pdf, Target: target, Note: note})
 	if err != nil {
@@ -48,16 +48,37 @@ func TestTagsTypedAfterFilingReachInfoYAML(t *testing.T) {
 	sandbox(t)
 	dir, _ := capture(t, "", "")
 
-	err := reviseCapture(connector.Revision{Dir: dir, Tags: []string{"aerodynamics", "welding"}})
-	if err != nil {
+	tagsOnDisk := func() string {
+		t.Helper()
+		p, err := paper.LoadInfo(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(p.Tags, ",")
+	}
+
+	// Typed a long tag by mistake, removed it, typed the right ones: only
+	// the right ones remain.
+	steps := [][]string{{}, {"robotics SLAM Vision"}, {}, {"SLAM"}, {"SLAM", "Vision"}}
+	for i := 1; i < len(steps); i++ {
+		if err := reviseCapture(connector.Revision{Dir: dir, Tags: steps[i], PrevTags: steps[i-1]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := tagsOnDisk(); got != "SLAM,Vision" {
+		t.Errorf("tags on disk = %q, want SLAM,Vision", got)
+	}
+
+	// A tag the popup never knew about (added with t meanwhile) survives
+	// the popup's next edit.
+	if err := paper.SetTags(dir, []string{"SLAM", "Vision", "mine"}); err != nil {
 		t.Fatal(err)
 	}
-	p, err := paper.LoadInfo(dir)
-	if err != nil {
+	if err := reviseCapture(connector.Revision{Dir: dir, Tags: []string{"SLAM"}, PrevTags: []string{"SLAM", "Vision"}}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(p.Tags, ",") != "aerodynamics,welding" {
-		t.Errorf("tags on disk = %v", p.Tags)
+	if got := tagsOnDisk(); got != "SLAM,mine" {
+		t.Errorf("tags on disk = %q, want SLAM,mine", got)
 	}
 }
 
@@ -66,8 +87,7 @@ func TestProjectChosenAfterFilingIsAttachedAndUndone(t *testing.T) {
 	dir, _ := capture(t, "", "")
 	copyDir := filepath.Join(shelfOf(project), filepath.Base(dir))
 
-	if err := reviseCapture(connector.Revision{Dir: dir, Tags: []string{"aerodynamics"},
-		Target: project, Note: "why I saved it"}); err != nil {
+	if err := reviseCapture(connector.Revision{Dir: dir, Target: project, Note: "why I saved it"}); err != nil {
 		t.Fatal(err)
 	}
 	if !isFile(filepath.Join(copyDir, paper.PDFFile)) {
@@ -79,7 +99,7 @@ func TestProjectChosenAfterFilingIsAttachedAndUndone(t *testing.T) {
 	}
 
 	// Changing your mind in the popup takes it back off the shelf.
-	if err := reviseCapture(connector.Revision{Dir: dir, Tags: []string{"aerodynamics"},
+	if err := reviseCapture(connector.Revision{Dir: dir,
 		Target: "", Previous: project, Note: "why I saved it", PrevNote: "why I saved it"}); err != nil {
 		t.Fatal(err)
 	}
@@ -137,5 +157,37 @@ func TestPendingMarkerLivesUntilTheDocumentIsFiled(t *testing.T) {
 	trackPending(connector.Event{Kind: connector.EventOpened, Key: key, Title: "stale"})
 	if got := readPending(time.Now().Add(10 * time.Minute)); len(got) != 0 {
 		t.Errorf("stale marker still shown: %+v", got)
+	}
+}
+
+func TestKeywordsStayOutOfTags(t *testing.T) {
+	sandbox(t)
+	dir, _ := capture(t, "", "")
+	p, err := paper.LoadInfo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Tags) != 0 || strings.Join(p.Keywords, ",") != "aerodynamics" {
+		t.Errorf("tags %v keywords %v", p.Tags, p.Keywords)
+	}
+}
+
+// Saving a paper you already own keeps its tags and adds the new ones.
+func TestSavingAgainKeepsYourTags(t *testing.T) {
+	sandbox(t)
+	dir, _ := capture(t, "", "")
+	if err := paper.SetTags(dir, []string{"mine"}); err != nil {
+		t.Fatal(err)
+	}
+	pdf := filepath.Join(t.TempDir(), "again.pdf")
+	os.WriteFile(pdf, []byte("%PDF-1.4\nbody\n%%EOF\n"), 0o644)
+	again := &paper.Paper{Title: "Autogenous welding in airplane construction", Year: 1929,
+		Authors: []paper.Author{{Family: "Kuchel", Given: "Ludwig"}}, Tags: []string{"new"}}
+	if _, err := fileCapture(connector.Capture{Key: "s2/a", Paper: again, PDF: pdf}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := paper.LoadInfo(dir)
+	if strings.Join(p.Tags, ",") != "mine,new" {
+		t.Errorf("tags = %v, want mine,new", p.Tags)
 	}
 }
