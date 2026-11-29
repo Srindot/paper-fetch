@@ -35,7 +35,9 @@ Supersedes the three-place model (inbox / library / project) in ARCHITECTURE.md
       ref.bib            retrieved BibTeX
       annotations.json   highlights harvested from Okular
       highlights.md      the same, as readable text
-      thumb.png          first page, cached for the picker
+      thumb.png          first page, cached for the browser
+      citations.json     what it cites and what cites it, from OpenAlex, once fetched
+      notes.md           only for a paper attached nowhere yet: the note typed at save time
       provenance.yaml    where all of the above came from, incl. raw Zotero JSON
 
 **A project** — wherever you work. Papers live on the project's shelf,

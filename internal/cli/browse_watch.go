@@ -14,7 +14,7 @@ import (
 // appears here without reopening anything. The same path picks up a retag or
 // an attach made from another terminal.
 //
-// Polling a single stat once a second costs nothing measurable and works on
+// Polling a single stat several times a second costs nothing measurable and works on
 // every platform, which is why this is not inotify.
 
 func indexSignature() string {
@@ -25,17 +25,34 @@ func indexSignature() string {
 	return fmt.Sprintf("%d:%d", fi.ModTime().UnixNano(), fi.Size())
 }
 
-// watch runs for the life of the browser. It only raises a flag: the reload
+// watch runs for the life of the browser. It only raises flags: the reload
 // itself happens on the input loop, which owns the browser's state.
+//
+// It also follows papers still arriving. While any are, it asks for a redraw
+// every tick so their bars move; otherwise it costs one stat and one readdir.
 func (b *browser) watch() {
 	last := indexSignature()
-	for range time.Tick(700 * time.Millisecond) {
+	wasArriving := false
+	for range time.Tick(120 * time.Millisecond) {
 		if sig := indexSignature(); sig != last {
 			last = sig
 			b.changed.Store(true)
 			b.dirty.Store(true)
 		}
+		list := readPending(time.Now())
+		b.incoming.Store(&list)
+		if len(list) > 0 || wasArriving {
+			b.dirty.Store(true)
+		}
+		wasArriving = len(list) > 0
 	}
+}
+
+func (b *browser) arriving() []pendingCapture {
+	if p := b.incoming.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // liveReload is called from the input loop when the index has changed. It

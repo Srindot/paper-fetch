@@ -189,6 +189,11 @@ func (b *browser) notesPath(it *item) string {
 		pick = it.e.UsedIn[0]
 	}
 	if pick == "" {
+		// Attached nowhere yet: a note typed in the browser at save time
+		// lives with the library copy until there is a project to hold it.
+		if f := filepath.Join(it.e.LibraryPath, paper.NotesFile); isFile(f) {
+			return f
+		}
 		return ""
 	}
 	return filepath.Join(pick, paper.NotesFile)

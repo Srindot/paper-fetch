@@ -1,0 +1,68 @@
+package citations
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestFetchBuildsBothLists(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.String())
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/works/doi:"):
+			w.Write([]byte(`{"id":"https://openalex.org/W1","referenced_works":["https://openalex.org/W2","https://openalex.org/W3"],"cited_by_count":1}`))
+		case strings.Contains(r.URL.RawQuery, "openalex%3AW2%7CW3"):
+			w.Write([]byte(`{"results":[
+				{"id":"https://openalex.org/W2","title":"Q-learning","publication_year":1992,"doi":"https://doi.org/10.1007/bf00992698","cited_by_count":9000,
+				 "authorships":[{"author":{"display_name":"Christopher Watkins"}},{"author":{"display_name":"Peter Dayan"}}],
+				 "primary_location":{"source":{"display_name":"Machine Learning"}}},
+				{"id":"https://openalex.org/W3","title":null,"display_name":"Untitled preprint","cited_by_count":3,"authorships":[],"primary_location":null}]}`))
+		case strings.Contains(r.URL.RawQuery, "cites%3AW1"):
+			w.Write([]byte(`{"results":[{"id":"https://openalex.org/W9","title":"A survey","publication_year":2025,"authorships":[{"author":{"display_name":"A. Author"}}]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+
+	s, err := Fetch("", "2408.07712")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(asked[0], "10.48550") {
+		t.Errorf("an arXiv paper should be looked up by arXiv's DOI: %s", asked[0])
+	}
+	if s.ID != "W1" || len(s.References) != 2 || len(s.CitedBy) != 1 {
+		t.Fatalf("set = %+v", s)
+	}
+	q := s.References[0]
+	if q.Title != "Q-learning" || q.Year != 1992 || q.DOI != "10.1007/bf00992698" ||
+		q.Venue != "Machine Learning" || len(q.Authors) != 2 {
+		t.Errorf("first reference = %+v", q)
+	}
+	if s.References[1].Title != "Untitled preprint" {
+		t.Errorf("a missing title should fall back to the display name: %+v", s.References[1])
+	}
+}
+
+func TestNoIdentifier(t *testing.T) {
+	if _, err := Fetch("", ""); err != ErrNoIdentifier {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestCacheRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	in := &Set{ID: "W1", References: []Work{{Title: "Q-learning", Authors: []string{"C. Watkins"}}}}
+	if err := Save(dir, in); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Load(dir)
+	if err != nil || out.ID != "W1" || out.References[0].Authors[0] != "C. Watkins" {
+		t.Fatalf("round trip: %+v %v", out, err)
+	}
+}

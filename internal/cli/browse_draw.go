@@ -29,6 +29,7 @@ type glyphSet struct {
 	users, year, kind, journal, link, tag, search, sort string
 	help, check, warn, page, empty                      string
 	cite, url, added, notes, shelf                      string
+	bookmark, quote                                     string
 }
 
 // Nerd Font glyphs. kitty, WezTerm and Ghostty ship the symbols themselves, so
@@ -40,6 +41,7 @@ var nerd = glyphSet{
 	tag: "", search: "", sort: "",
 	help: "", check: "", warn: "", page: "", empty: "",
 	cite: "\uf10d", url: "\uf0ac", added: "\uf017", notes: "\uf044", shelf: "\uf02d",
+	bookmark: "\uf02e", quote: "\uf10e",
 }
 
 var plainGlyphs = glyphSet{
@@ -48,6 +50,7 @@ var plainGlyphs = glyphSet{
 	users: "@", year: "#", kind: "~", journal: "&", link: ":",
 	tag: "#", search: "/", sort: "^", help: "?", check: "+", warn: "!", page: "=", empty: " ",
 	cite: "\"", url: "@", added: "+", notes: "*", shelf: "=",
+	bookmark: "^", quote: "\"",
 }
 
 func (b *browser) g() glyphSet {
@@ -64,8 +67,37 @@ type rect struct{ x, y, w, h int }
 // panes follows yazi: a narrow parent, a wide current, a generous preview —
 // dropping the parent, then the preview, as the terminal narrows.
 func (b *browser) panes() (left, mid, right rect) {
+	left, mid, right, _ = b.layout()
+	return
+}
+
+// layout is panes plus the citations column when it is open. The roots keep
+// their place on the left; the list and the preview give up the room.
+func (b *browser) layout() (left, mid, right, far rect) {
 	top, h := 1, b.listRows()
 	avail := b.w - 2
+	if b.cites != nil {
+		switch {
+		case b.w >= 120:
+			usable := avail - 9
+			lw := clampInt(usable/10, 12, 20)
+			rest := usable - lw
+			mw := rest * 3 / 10
+			rw := rest * 3 / 10
+			left = rect{1, top, lw, h}
+			mid = rect{1 + lw + 3, top, mw, h}
+			right = rect{mid.x + mw + 3, top, rw, h}
+			far = rect{right.x + rw + 3, top, usable - lw - mw - rw, h}
+		case b.w >= 64:
+			usable := avail - 3
+			mw := usable * 2 / 5
+			mid = rect{1, top, mw, h}
+			far = rect{mid.x + mw + 3, top, usable - mw, h}
+		default:
+			far = rect{1, top, avail, h}
+		}
+		return
+	}
 	switch {
 	case b.w >= 100:
 		usable := avail - 6
@@ -106,14 +138,25 @@ type placement struct {
 func (b *browser) draw(c *canvas) *placement {
 	b.hits = b.hits[:0]
 	b.frame = c
-	left, mid, right := b.panes()
+	left, mid, right, far := b.layout()
+	if far.w > 0 {
+		at := mid
+		if right.w > 0 {
+			at = right
+		}
+		if at.w > 0 {
+			b.separator(c, at.x+at.w+1, far.y, far.h, -1, -1)
+		}
+	}
 
 	b.drawHeader(c)
 	if left.w > 0 {
 		b.drawParent(c, left)
 		b.separator(c, left.x+left.w+1, left.y, left.h, -1, -1)
 	}
-	b.drawCurrent(c, mid)
+	if mid.w > 0 {
+		b.drawCurrent(c, mid)
+	}
 
 	var img *placement
 	if right.w > 0 {
@@ -125,6 +168,9 @@ func (b *browser) draw(c *canvas) *placement {
 			img = b.drawPreview(c, right)
 		}
 	}
+	if far.w > 0 {
+		b.drawCites(c, far)
+	}
 	b.drawStatus(c)
 
 	switch {
@@ -133,6 +179,9 @@ func (b *browser) draw(c *canvas) *placement {
 		return nil // a panel would sit under the image otherwise
 	case b.menu != "":
 		b.drawMenu(c)
+		return nil
+	case b.tagEdit != nil:
+		b.drawTagEditor(c)
 		return nil
 	}
 	return img
@@ -406,6 +455,21 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 		}
 
 	default:
+		// Papers whose PDF is still on its way sit above the library, so
+		// a save in the browser shows up here the moment you press it.
+		if b.loc == paneLibrary && b.query == "" {
+			if list := b.arriving(); len(list) > 0 {
+				used := b.drawIncoming(c, r, list)
+				r.y += used
+				r.h -= used
+				if r.h <= 0 {
+					return
+				}
+				if len(b.shown) == 0 {
+					return
+				}
+			}
+		}
 		if len(b.shown) == 0 {
 			switch {
 			case b.query != "":
@@ -432,6 +496,14 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 				meta, metaHue = strings.Join(names, " "), pine
 				if textWidth(meta) > r.w/3 {
 					meta = fmt.Sprintf("%d projects", len(names))
+				}
+			}
+			if sp, ok := b.spot(it); ok && sp.Page > 1 && it.e.Status != "read" {
+				mark := g.bookmark + fmt.Sprint(sp.Page)
+				if meta != "" {
+					meta = mark + "  " + meta
+				} else {
+					meta = mark
 				}
 			}
 			if it.e.Rating > 0 {
@@ -709,6 +781,17 @@ func (b *browser) previewPaper(c *canvas, r rect, it *item) *placement {
 	if facts := b.fileFacts(it); facts != "" {
 		field(g.pdf, love, facts, muted, 1)
 	}
+	// Where you stopped, from Okular's own record of the paper.
+	if label, frac, ok := b.bookmark(it); ok {
+		x := c.put(r.x, y, g.bookmark, fgs(gold), lim)
+		x = c.put(x+2, y, "stopped at "+label, fgs(gold), lim)
+		if frac > 0 {
+			done, left := progressBar(frac, 12)
+			x = c.put(x+2, y, done, fgs(gold), lim)
+			c.put(x, y, left, fgs(highlight), lim)
+		}
+		y++
+	}
 	if !it.e.AddedAt.IsZero() {
 		field(g.added, muted, "added "+it.e.AddedAt.Local().Format("2 Jan 2006"), muted, 1)
 	}
@@ -853,6 +936,10 @@ func (b *browser) drawStatus(c *canvas) {
 		mode, mh = "FORGET", love
 	case b.typing:
 		mode, mh = "FIND", iris
+	case b.tagEdit != nil:
+		mode, mh = "TAGS", iris
+	case b.cites != nil:
+		mode, mh = "CITATIONS", gold
 	}
 
 	count := plural(b.rowCount(), "paper")
@@ -959,8 +1046,10 @@ var helpKeys = [][2]string{
 	{"y  (on a field)", "copy just that field"},
 	{"space  ctrl-a", "mark · mark all — y and a act on all marked"},
 	{"", ""},
-	{"r", "reading status: to-read · reading · read"},
+	{"r", "reading status: to-read · reading · read (o marks reading)"},
 	{"1–5  0", "rate · clear the rating"},
+	{"t", "edit tags — tab completes from tags you use"},
+	{"c", "citations: what it cites · tab: what cites it"},
 	{"a", "attach to this directory's shelf"},
 	{"d", "remove from project · forget from library"},
 	{"n  e", "edit notes · edit info.yaml"},

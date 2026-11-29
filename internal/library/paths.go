@@ -54,6 +54,13 @@ func IndexPath() string {
 	return filepath.Join(Root(), ".index.json")
 }
 
+// PendingDir holds one small file per capture whose document is still on its
+// way from the browser, so the browser view can show it arriving. It is
+// written by serve and only read by the browser; nothing in it is a paper.
+func PendingDir() string {
+	return filepath.Join(Root(), ".pending")
+}
+
 func home() string {
 	if h, err := os.UserHomeDir(); err == nil {
 		return h

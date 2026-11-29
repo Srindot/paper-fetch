@@ -54,15 +54,29 @@ type Target struct {
 
 // Capture is one complete paper: a record and the document it must have.
 type Capture struct {
+	Key    string // stable across the session's events: session/item
 	Paper  *paper.Paper
 	PDF    string // staged file, owned by the caller once File returns
 	Target string
 	Note   string
 }
 
+// Revision is an edit made in the popup after a paper was already filed:
+// tags typed late, another project picked, a note written.
+type Revision struct {
+	Dir      string       // the paper in the library
+	Paper    *paper.Paper // as filed
+	Tags     []string     // the complete list now: automatic and typed
+	Target   string       // project directory now, or "" for the library alone
+	Previous string       // project directory it was filed into
+	Note     string
+	PrevNote string // the note as it stood before this edit
+}
+
 // Event reports what the server is doing, for the terminal to render.
 type Event struct {
-	Kind   string // listening, opened, attached, filed, rejected, refused
+	Kind   string // listening, opened, attached, filed, updated, rejected, refused
+	Key    string // the item it concerns, where there is one: session/item
 	Title  string
 	Detail string
 	Tags   []string
@@ -75,6 +89,7 @@ const (
 	EventOpened    = "opened"
 	EventAttached  = "attached"
 	EventFiled     = "filed"
+	EventUpdated   = "updated"
 	EventRejected  = "rejected"
 	EventRefused   = "refused"
 )
@@ -85,8 +100,11 @@ type Server struct {
 	Targets func() []Target
 	// Tags lists existing tags, for autocompletion in the popup.
 	Tags func() []string
-	// File stores a completed capture. It owns Capture.PDF afterwards.
-	File func(Capture) error
+	// File stores a completed capture and returns its library directory. It
+	// owns Capture.PDF afterwards.
+	File func(Capture) (string, error)
+	// Update applies an edit made in the popup after filing. Optional.
+	Update func(Revision) error
 	// Emit reports progress. Optional.
 	Emit func(Event)
 
@@ -334,8 +352,19 @@ func (s *Server) selectedCollection(w http.ResponseWriter, _ *http.Request) {
 		"id":              nil,
 		"name":            "library",
 		"targets":         out,
-		"tags":            map[string]any{"L1": tags},
+		"tags":            map[string]any{"L1": tagObjects(tags)},
 	})
+}
+
+// tagObjects shapes tags the way Zotero.Tags.getAll does. The popup unwraps
+// them with tagArr.map(item => item.tag), so plain strings arrive as a list
+// of undefined and autocomplete offers nothing.
+func tagObjects(tags []string) []map[string]any {
+	out := make([]map[string]any, 0, len(tags))
+	for _, t := range tags {
+		out = append(out, map[string]any{"tag": t, "type": 0})
+	}
+	return out
 }
 
 func targetID(dir string) string {
@@ -378,7 +407,9 @@ func (s *Server) saveItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sess := s.sessions.open(req.SessionID)
-	sess.revise(targetDir(req.Target), "", nil)
+	if req.Target != "" {
+		sess.setTarget(targetDir(req.Target))
+	}
 
 	for i, it := range req.Items {
 		p := toPaper(it)
@@ -390,7 +421,8 @@ func (s *Server) saveItems(w http.ResponseWriter, r *http.Request) {
 			key = fmt.Sprintf("item-%d", i)
 		}
 		sess.addItem(key, p)
-		s.emit(Event{Kind: EventOpened, Title: p.Title, Detail: displayAuthors(p), Tags: p.Tags})
+		s.emit(Event{Kind: EventOpened, Key: req.SessionID + "/" + key,
+			Title: p.Title, Detail: displayAuthors(p), Tags: p.Tags})
 	}
 
 	writeJSON(w, http.StatusCreated, req.Items)
@@ -440,14 +472,15 @@ func (s *Server) saveAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 	if !looksLikePDF(staged) {
 		os.Remove(staged)
-		s.emit(Event{Kind: EventRejected, Title: decodeWord(meta.Title),
-			Detail: "the file received was not a PDF"})
+		s.emit(Event{Kind: EventRejected, Key: sessionID + "/" + meta.ParentItemID,
+			Title: decodeWord(meta.Title), Detail: "the file received was not a PDF"})
 		httpError(w, http.StatusBadRequest, "NOT_A_PDF")
 		return
 	}
 
 	sess.attach(meta.ParentItemID, staged)
-	s.emit(Event{Kind: EventAttached, Title: decodeWord(meta.Title), Bytes: n})
+	s.emit(Event{Kind: EventAttached, Key: sessionID + "/" + meta.ParentItemID,
+		Title: decodeWord(meta.Title), Bytes: n})
 
 	s.finish(sess)
 	// Zotero answers a bare 201 with no body; match it.
@@ -476,8 +509,13 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "SESSION_NOT_FOUND")
 		return
 	}
+	sess.mu.Lock()
+	previous, prevNote := sess.target, sess.note
+	sess.mu.Unlock()
 	sess.revise(targetDir(req.Target), req.Note, parseTags(req.Tags))
-	s.finish(sess)
+	if !s.revisePast(sess, previous, prevNote) {
+		s.finish(sess)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
@@ -508,8 +546,12 @@ func trimAll(in []string) []string {
 }
 
 // finish files every capture in the session that has both a record and a
-// document, and closes the session once nothing is left outstanding.
+// document, once nothing is left outstanding. The session stays open
+// afterwards for edits from the popup; see revisePast.
 func (s *Server) finish(sess *session) {
+	sess.filing.Lock()
+	defer sess.filing.Unlock()
+
 	ready := sess.complete()
 	if len(ready) == 0 {
 		return
@@ -526,33 +568,83 @@ func (s *Server) finish(sess *session) {
 		return
 	}
 	sess.done = true
+	sess.filedAt = time.Now()
 	sess.mu.Unlock()
 
 	for _, c := range ready {
 		if s.File == nil {
 			continue
 		}
-		if err := s.File(c); err != nil {
+		dir, err := s.File(c)
+		if err != nil {
 			os.Remove(c.PDF)
-			s.emit(Event{Kind: EventRejected, Title: c.Paper.Title, Err: err})
+			s.emit(Event{Kind: EventRejected, Key: c.Key, Title: c.Paper.Title, Err: err})
 			continue
 		}
-		s.emit(Event{Kind: EventFiled, Title: c.Paper.Title, Detail: c.Target, Tags: c.Paper.Tags})
+		sess.mu.Lock()
+		sess.filed[strings.TrimPrefix(c.Key, sess.id+"/")] = dir
+		sess.mu.Unlock()
+		s.emit(Event{Kind: EventFiled, Key: c.Key, Title: c.Paper.Title, Detail: c.Target, Tags: c.Paper.Tags})
 	}
-	s.sessions.close(sess.id)
 }
 
-// reap discards sessions that never received a document. Those are failed
-// captures, and the user is told rather than left to discover an empty library.
+// revisePast applies the popup's current state to papers the session has
+// already filed, and reports whether there were any. previous is the
+// destination they were filed into.
+func (s *Server) revisePast(sess *session, previous, prevNote string) bool {
+	sess.filing.Lock() // wait out a filing in progress
+	defer sess.filing.Unlock()
+
+	sess.mu.Lock()
+	if !sess.done {
+		sess.mu.Unlock()
+		return false
+	}
+	var revs []Revision
+	for _, key := range sess.order {
+		dir, ok := sess.filed[key]
+		if !ok {
+			continue
+		}
+		p := sess.items[key]
+		revs = append(revs, Revision{
+			Dir: dir, Paper: p, Tags: sess.tagsFor(key),
+			Target: sess.target, Previous: previous, Note: sess.note, PrevNote: prevNote,
+		})
+	}
+	sess.mu.Unlock()
+
+	for _, r := range revs {
+		if s.Update == nil {
+			continue
+		}
+		if err := s.Update(r); err != nil {
+			s.emit(Event{Kind: EventRejected, Title: r.Paper.Title,
+				Detail: "could not apply your edit: " + err.Error(), Err: err})
+			continue
+		}
+		s.emit(Event{Kind: EventUpdated, Title: r.Paper.Title, Detail: r.Target, Tags: r.Tags})
+	}
+	return true
+}
+
+// reap discards sessions that never received a document, and forgets filed
+// ones once the popup is long closed. An unfiled one is a failed capture, and
+// the user is told rather than left to discover an empty library.
 func (s *Server) reap() {
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
 	for range t.C {
 		for _, sess := range s.sessions.expired(time.Now()) {
-			for _, p := range sess.incomplete() {
-				s.emit(Event{Kind: EventRejected, Title: p.Title,
-					Detail: "no document arrived — nothing was saved",
-					Err:    errors.New("no attachment")})
+			sess.mu.Lock()
+			done := sess.done
+			sess.mu.Unlock()
+			if !done {
+				for key, p := range sess.pendingKeys() {
+					s.emit(Event{Kind: EventRejected, Key: key, Title: p.Title,
+						Detail: "no document arrived — nothing was saved",
+						Err:    errors.New("no attachment")})
+				}
 			}
 			sess.discard()
 		}

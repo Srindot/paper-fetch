@@ -12,10 +12,11 @@ import (
 
 // harness builds a server whose captures are collected rather than filed.
 type harness struct {
-	t      *testing.T
-	h      http.Handler
-	filed  []Capture
-	events []Event
+	t       *testing.T
+	h       http.Handler
+	filed   []Capture
+	revised []Revision
+	events  []Event
 }
 
 func newHarness(t *testing.T) *harness {
@@ -27,8 +28,12 @@ func newHarness(t *testing.T) *harness {
 			return []Target{{ID: "/home/u/thesis/ch3", Name: "ch3"}}
 		},
 		Tags: func() []string { return []string{"vision", "control"} },
-		File: func(c Capture) error {
+		File: func(c Capture) (string, error) {
 			hs.filed = append(hs.filed, c)
+			return "/library/" + c.Paper.Title, nil
+		},
+		Update: func(r Revision) error {
+			hs.revised = append(hs.revised, r)
 			return nil
 		},
 		Emit: func(e Event) { hs.events = append(hs.events, e) },
@@ -189,8 +194,8 @@ func TestSelectedCollectionOffersLibraryFirst(t *testing.T) {
 			ID   string `json:"id"`
 			Name string `json:"name"`
 		} `json:"targets"`
-		Tags          map[string][]string `json:"tags"`
-		FilesEditable bool                `json:"filesEditable"`
+		Tags          map[string][]map[string]any `json:"tags"`
+		FilesEditable bool                        `json:"filesEditable"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
@@ -211,7 +216,11 @@ func TestSelectedCollectionOffersLibraryFirst(t *testing.T) {
 		t.Errorf("second target = %q, want ch3", got.Targets[1].Name)
 	}
 	if len(got.Tags["L1"]) != 2 {
-		t.Errorf("tags = %v, want the library's tags for autocompletion", got.Tags)
+		t.Fatalf("tags = %v, want the library's tags for autocompletion", got.Tags)
+	}
+	// The popup reads item.tag; a bare string autocompletes nothing.
+	if got.Tags["L1"][0]["tag"] != "vision" {
+		t.Errorf("tags[0] = %v, want {tag: vision}", got.Tags["L1"][0])
 	}
 }
 
@@ -422,5 +431,91 @@ func TestArxivIDIsReadFromArxivsOwnDOI(t *testing.T) {
 		DOI: "10.48550/arXiv.2408.07712"})
 	if p.ArxivID != "2408.07712" {
 		t.Errorf("arxiv id = %q, want 2408.07712", p.ArxivID)
+	}
+}
+
+// The popup stays open after the document lands, and that is when tags get
+// typed. They must reach the paper already on disk, not vanish with a closed
+// session.
+func TestTagsTypedAfterFilingAreApplied(t *testing.T) {
+	hs := newHarness(t)
+	saveOneItem(t, hs, "s5")
+	attach(t, hs, "s5", "item-a", pdfBytes)
+	if len(hs.filed) != 1 {
+		t.Fatalf("filed = %d, want 1", len(hs.filed))
+	}
+
+	w := hs.post("/connector/updateSession", map[string]any{
+		"sessionID": "s5", "target": "L1", "note": "", "tags": []string{"welding", "history"},
+	}, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("updateSession after filing: code = %d %s", w.Code, w.Body.String())
+	}
+	if len(hs.filed) != 1 {
+		t.Fatal("an edit must not file the paper a second time")
+	}
+	if len(hs.revised) != 1 {
+		t.Fatalf("revised = %d, want 1", len(hs.revised))
+	}
+	r := hs.revised[0]
+	if r.Dir != "/library/Autogenous welding in airplane construction" {
+		t.Errorf("dir = %q", r.Dir)
+	}
+	for _, want := range []string{"aerodynamics", "welding", "history"} {
+		if !contains(r.Tags, want) {
+			t.Errorf("tags = %v, missing %q", r.Tags, want)
+		}
+	}
+
+	// Removing a typed tag in the popup removes it; the translator's stay.
+	hs.post("/connector/updateSession", map[string]any{
+		"sessionID": "s5", "target": "L1", "note": "", "tags": []string{"history"},
+	}, nil)
+	last := hs.revised[len(hs.revised)-1]
+	if contains(last.Tags, "welding") || !contains(last.Tags, "history") || !contains(last.Tags, "aerodynamics") {
+		t.Errorf("tags after removing one = %v", last.Tags)
+	}
+}
+
+func TestProjectPickedAfterFilingIsApplied(t *testing.T) {
+	hs := newHarness(t)
+	saveOneItem(t, hs, "s6")
+	attach(t, hs, "s6", "item-a", pdfBytes)
+	hs.post("/connector/updateSession", map[string]any{
+		"sessionID": "s6", "target": "C/home/u/thesis/ch3", "note": "why", "tags": []string{},
+	}, nil)
+	if len(hs.revised) != 1 {
+		t.Fatalf("revised = %d, want 1", len(hs.revised))
+	}
+	r := hs.revised[0]
+	if r.Target != "/home/u/thesis/ch3" || r.Previous != "" || r.Note != "why" {
+		t.Errorf("revision = %+v", r)
+	}
+
+	// And back to the library alone.
+	hs.post("/connector/updateSession", map[string]any{
+		"sessionID": "s6", "target": "L1", "note": "why", "tags": []string{},
+	}, nil)
+	r = hs.revised[1]
+	if r.Target != "" || r.Previous != "/home/u/thesis/ch3" {
+		t.Errorf("moving back: target %q previous %q", r.Target, r.Previous)
+	}
+}
+
+func TestEventsCarryAStableKey(t *testing.T) {
+	hs := newHarness(t)
+	saveOneItem(t, hs, "s7")
+	attach(t, hs, "s7", "item-a", pdfBytes)
+	var opened, filed string
+	for _, e := range hs.events {
+		switch e.Kind {
+		case EventOpened:
+			opened = e.Key
+		case EventFiled:
+			filed = e.Key
+		}
+	}
+	if opened == "" || opened != filed {
+		t.Errorf("opened key %q, filed key %q: the browser pairs them to show a download", opened, filed)
 	}
 }

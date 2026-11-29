@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net"
@@ -54,9 +55,14 @@ func cmdServe(args []string) error {
 		Targets:  projectTargets,
 		Tags:     knownTags,
 		File:     fileCapture,
-		Emit:     render,
+		Update:   reviseCapture,
+		Emit:     func(e connector.Event) { trackPending(e); render(e) },
 		Activity: func() { last.Store(time.Now().UnixNano()) },
 	}
+
+	// Markers left by a previous run describe downloads nobody is waiting
+	// for any more.
+	_ = os.RemoveAll(library.PendingDir())
 
 	if *banners && !quiet {
 		banner(ln.Addr().String())
@@ -185,6 +191,17 @@ func render(e connector.Event) {
 		}
 		fmt.Println(line)
 
+	case connector.EventUpdated:
+		where := "library"
+		if e.Detail != "" {
+			where = tildeHome(e.Detail)
+		}
+		line := fmt.Sprintf("%s%s %s %s", indent, ok(gCheck()), secondary("updated"), path(where))
+		if len(e.Tags) > 0 {
+			line += "  " + tagged("#"+strings.Join(e.Tags, " #"))
+		}
+		fmt.Println(line)
+
 	case connector.EventRejected:
 		detail := e.Detail
 		if detail == "" && e.Err != nil {
@@ -286,12 +303,12 @@ func knownTags() []string {
 // fileCapture writes a completed capture into the library, and links it into a
 // project when one was chosen in the browser. It is only ever called with a
 // document present.
-func fileCapture(c connector.Capture) error {
+func fileCapture(c connector.Capture) (string, error) {
 	defer os.Remove(c.PDF)
 
 	dir, existed, err := storeInLibrary(c.Paper, c.PDF, "connector", c.Paper.URL)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if existed {
 		// Deliberately dumb about duplicates: keep what is on disk and carry
@@ -303,10 +320,132 @@ func fileCapture(c connector.Capture) error {
 
 	if c.Target != "" {
 		if _, err := linkIntoProject(dir, c.Target, c.Paper, c.Note); err != nil {
-			return err
+			return "", err
 		}
+	} else if c.Note != "" {
+		seedNote(dir, c.Paper.Title, "", c.Note)
 	}
 
 	refreshIndex()
+	return dir, nil
+}
+
+// reviseCapture applies what was changed in the popup after the paper was
+// filed: the tags, the project, the note. Zotero does the same to its saved
+// item, which is why the popup stays open after the save.
+func reviseCapture(r connector.Revision) error {
+	defer refreshIndex()
+
+	if err := paper.SetTags(r.Dir, r.Tags); err != nil {
+		return err
+	}
+	p, err := paper.LoadInfo(r.Dir)
+	if err != nil {
+		return err
+	}
+
+	if r.Target != r.Previous {
+		if r.Previous != "" {
+			// Undo the attach this same save made. A copy with your own
+			// notes in it is not ours to delete: it predates this save.
+			copyDir := filepath.Join(shelfOf(projectRoot(r.Previous)), filepath.Base(r.Dir))
+			if notesWritten(copyDir) == 0 || notesAreOnly(copyDir, p.Title, r.PrevNote) {
+				if err := removeFromProject(r.Dir, copyDir); err != nil {
+					return err
+				}
+			}
+		}
+		if r.Target != "" {
+			if _, err := linkIntoProject(r.Dir, r.Target, p, r.Note); err != nil {
+				return err
+			}
+		}
+	}
+
+	if r.Note != r.PrevNote {
+		dir := r.Dir
+		if r.Target != "" {
+			dir = filepath.Join(shelfOf(projectRoot(r.Target)), filepath.Base(r.Dir))
+		}
+		seedNote(dir, p.Title, r.PrevNote, r.Note)
+	}
 	return nil
+}
+
+// seedNote writes the note typed in the browser into notes.md, but only while
+// the file still holds nothing except what the browser put there: once you
+// have written in it yourself, it is yours.
+func seedNote(dir, title, prev, note string) {
+	f := filepath.Join(dir, paper.NotesFile)
+	if _, err := os.Stat(f); err == nil && !notesAreOnly(dir, title, prev) {
+		return
+	}
+	body := "# " + title + "\n\n"
+	if note != "" {
+		body += note + "\n"
+	}
+	_ = os.WriteFile(f, []byte(body), 0o644)
+}
+
+// notesAreOnly reports whether notes.md holds just its heading and, if given,
+// the browser note.
+func notesAreOnly(dir, title, note string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, paper.NotesFile))
+	if err != nil {
+		return false
+	}
+	got := strings.TrimSpace(string(raw))
+	want := strings.TrimSpace("# " + title + "\n\n" + note)
+	return got == want || got == strings.TrimSpace("# "+title)
+}
+
+// trackPending keeps one marker per capture whose document is still being
+// downloaded by the browser, so the browser view can show it arriving.
+func trackPending(e connector.Event) {
+	if e.Key == "" {
+		return
+	}
+	f := filepath.Join(library.PendingDir(), pendingName(e.Key))
+	switch e.Kind {
+	case connector.EventOpened:
+		if err := os.MkdirAll(library.PendingDir(), 0o755); err != nil {
+			return
+		}
+		raw, _ := json.Marshal(pendingCapture{Title: e.Title, Authors: e.Detail, Started: time.Now()})
+		_ = os.WriteFile(f, raw, 0o644)
+	case connector.EventAttached:
+		// The document is here; what is left is our own filing, which takes
+		// about a second. Say so rather than leave the bar running.
+		if raw, err := os.ReadFile(f); err == nil {
+			var pc pendingCapture
+			if json.Unmarshal(raw, &pc) == nil {
+				pc.Arrived = true
+				raw, _ = json.Marshal(pc)
+				_ = os.WriteFile(f, raw, 0o644)
+			}
+		}
+	case connector.EventFiled, connector.EventRejected:
+		_ = os.Remove(f)
+	}
+}
+
+// pendingCapture is what one marker says. The browser reads it.
+type pendingCapture struct {
+	Title   string    `json:"title"`
+	Authors string    `json:"authors,omitempty"`
+	Started time.Time `json:"started"`
+	Arrived bool      `json:"arrived,omitempty"`
+}
+
+func pendingName(key string) string {
+	var b strings.Builder
+	for _, r := range key {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	return b.String() + ".json"
 }

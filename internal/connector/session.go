@@ -15,21 +15,33 @@ import (
 // Nothing is written to the library until a session completes, because a capture
 // without its document is a failure rather than a partial success — see
 // docs/CONNECTOR.md, "No document, no save".
+//
+// A session outlives its filing. The popup stays open after the document
+// arrives, and that is exactly when you type tags, pick a project or write a
+// note; Zotero applies those edits to the saved item, and so do we. Closing
+// the session at filing time silently dropped every tag typed afterwards.
 type session struct {
 	mu sync.Mutex
+	// filing is held while the session's papers are being written, so an
+	// edit from the popup that arrives mid-write waits and then applies to
+	// the finished paper instead of being lost in between.
+	filing sync.Mutex
 
 	id      string
 	created time.Time
 
 	order []string                // connector keys, in arrival order
 	items map[string]*paper.Paper // connector key -> record
+	auto  map[string][]string     // connector key -> tags the translator supplied
 	pdfs  map[string]string       // connector key -> staged file
 
 	target string
 	note   string
-	tags   []string
+	tags   []string // typed in the popup; replaces earlier typed tags, never the automatic ones
 
-	done bool
+	done    bool
+	filed   map[string]string // connector key -> library directory
+	filedAt time.Time
 }
 
 func newSession(id string) *session {
@@ -37,7 +49,9 @@ func newSession(id string) *session {
 		id:      id,
 		created: time.Now(),
 		items:   map[string]*paper.Paper{},
+		auto:    map[string][]string{},
 		pdfs:    map[string]string{},
+		filed:   map[string]string{},
 	}
 }
 
@@ -48,6 +62,7 @@ func (s *session) addItem(key string, p *paper.Paper) {
 		s.order = append(s.order, key)
 	}
 	s.items[key] = p
+	s.auto[key] = append([]string{}, p.Tags...)
 }
 
 func (s *session) attach(key, staged string) {
@@ -59,20 +74,22 @@ func (s *session) attach(key, staged string) {
 	s.pdfs[key] = staged
 }
 
-// revise applies an updateSession payload. Tags set here replace those the
-// translator supplied: the user typed them later and more deliberately.
+// revise applies an updateSession payload. The popup always sends its whole
+// state, so the destination, note and typed tags it carries are the current
+// truth: typed tags replace earlier typed tags (removing one in the popup
+// removes it here), while the translator's own tags are kept, as Zotero does.
 func (s *session) revise(target, note string, tags []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if target != "" {
-		s.target = target
-	}
-	if note != "" {
-		s.note = note
-	}
-	if tags != nil {
-		s.tags = tags
-	}
+	s.target = target
+	s.note = note
+	s.tags = tags
+}
+
+// tagsFor is the full tag list of one item: automatic, then typed.
+// Caller holds the lock.
+func (s *session) tagsFor(key string) []string {
+	return dedupe(append(append([]string{}, s.auto[key]...), s.tags...))
 }
 
 // complete returns the captures that have both a record and a document, which
@@ -87,10 +104,9 @@ func (s *session) complete() []Capture {
 			continue
 		}
 		p := s.items[key]
-		if len(s.tags) > 0 {
-			p.Tags = dedupe(append(append([]string{}, p.Tags...), s.tags...))
-		}
+		p.Tags = s.tagsFor(key)
 		out = append(out, Capture{
+			Key:    s.id + "/" + key,
 			Paper:  p,
 			PDF:    staged,
 			Target: s.target,
@@ -114,6 +130,19 @@ func (s *session) incomplete() []*paper.Paper {
 	return out
 }
 
+// pendingKeys names the items still waiting for a document, as event keys.
+func (s *session) pendingKeys() map[string]*paper.Paper {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]*paper.Paper{}
+	for _, key := range s.order {
+		if _, ok := s.pdfs[key]; !ok {
+			out[s.id+"/"+key] = s.items[key]
+		}
+	}
+	return out
+}
+
 // discard removes anything staged on disk. Safe to call more than once.
 func (s *session) discard() {
 	s.mu.Lock()
@@ -123,6 +152,11 @@ func (s *session) discard() {
 	}
 	s.pdfs = map[string]string{}
 }
+
+// keepFiled is how long a filed session still accepts edits from the popup.
+// The popup closes itself within seconds; this only has to outlast someone
+// slowly typing tags.
+const keepFiled = 10 * time.Minute
 
 type sessionStore struct {
 	mu  sync.Mutex
@@ -158,15 +192,19 @@ func (st *sessionStore) close(id string) {
 	delete(st.m, id)
 }
 
-// expired returns sessions past their deadline and forgets them. A session
-// that expires without a document is a failed capture, and the caller reports
-// it rather than letting it vanish.
+// expired returns sessions past their deadline and forgets them: an unfiled
+// session after the TTL, which is a failed capture the caller reports, and a
+// filed one once the popup can no longer be editing it.
 func (st *sessionStore) expired(now time.Time) []*session {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	var out []*session
 	for id, s := range st.m {
-		if now.Sub(s.created) > st.ttl {
+		s.mu.Lock()
+		gone := (!s.done && now.Sub(s.created) > st.ttl) ||
+			(s.done && now.Sub(s.filedAt) > keepFiled)
+		s.mu.Unlock()
+		if gone {
 			out = append(out, s)
 			delete(st.m, id)
 		}
@@ -185,4 +223,12 @@ func dedupe(in []string) []string {
 		out = append(out, v)
 	}
 	return out
+}
+
+// setTarget records the destination saveItems names, without touching what
+// the popup may already have sent.
+func (s *session) setTarget(target string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.target = target
 }

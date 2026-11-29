@@ -18,6 +18,7 @@ type style struct {
 	fg, bg       hue
 	hasFg, hasBg bool
 	bold, under  bool
+	italic       bool
 	link         string // an OSC 8 hyperlink: clickable in kitty, WezTerm, Ghostty
 }
 
@@ -145,6 +146,9 @@ func sgr(st style) string {
 	parts := []string{"0"}
 	if st.bold {
 		parts = append(parts, "1")
+	}
+	if st.italic {
+		parts = append(parts, "3")
 	}
 	if st.under {
 		parts = append(parts, "4")

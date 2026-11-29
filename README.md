@@ -82,7 +82,11 @@ and each one becomes a tab, switched with `Ctrl+.` and `Ctrl+,`. Set
 **Capture.** Leave `fetchpaper serve` running and save from the browser. The
 extension's popup asks for tags and a note, and lists your project directories
 as destinations — so you can file a paper the moment you are looking at it, or
-leave it in the library and decide later.
+leave it in the library and decide later. The popup's tag field autocompletes
+from the tags you already use, and whatever you type or pick there applies
+even after the PDF has landed: the save stays open for edits for ten minutes,
+as it does in Zotero. Tags you add join the ones the publisher's page
+supplied; removing one in the popup removes it again.
 
 ```
   fetchpaper  ·  connector
@@ -121,9 +125,14 @@ what contains you, what you are in, and what is under the cursor.
   LIBRARY ▸ 5 papers   ● 2 marked                               newest   ? help   1/5
 ```
 
-**It updates live.** Leave the browser open while you save papers: each one
-appears the moment `serve` files it, with `arrived · <title>` in the status
-bar. If you are sitting at the top of the library the cursor follows it, so its
+**It updates live.** Leave the browser open while you save papers. The
+moment you press save, the paper appears at the top of the library with a
+moving bar and a seconds counter while your browser downloads the PDF — from
+a slow publisher that can take most of a minute. The bar shows activity, not
+a percentage, because the extension hands the PDF over only once its download
+has finished and never reports progress before that. When the PDF arrives the
+bar fills and reads `filing`, and a second later it becomes an ordinary row,
+with `arrived · <title>` in the status bar. If you are sitting at the top of the library the cursor follows it, so its
 first page and details come up on their own; if you are reading something else
 it stays where you are. Retagging or attaching from another terminal shows up
 the same way.
@@ -165,8 +174,32 @@ wheel. Hold shift to use the terminal's own text selection.
 
 **Reading state and ratings** live in `info.yaml`, as plain fields you can
 also edit by hand. `r` cycles *to-read → reading → read*, and `1`–`5` rate
-(`0` clears). The paper's icon takes the colour of its state, and ratings show
-beside it.
+(`0` clears). Opening an unread paper with `o` marks it *reading*. The paper's
+icon takes the colour of its state, and ratings show beside it.
+
+**Bookmarks come from Okular.** Okular already remembers the page you were on
+when you closed a paper, and reopens there. fetchpaper reads that record, so a
+paper you are partway through shows a bookmark and the page in the list, and
+*stopped at p. 12 of 31* with a progress bar in the preview. Nothing to set:
+read, close, and the bookmark moves. Papers marked read stop showing it.
+
+**Tags in the browser: `t`.** The paper's tags appear as chips. Type, and the
+tags you already use are suggested, most used first, with the best match
+ghosted after the cursor; `tab` takes it, `⏎` adds what you typed, `⌫` on an
+empty line drops the last tag, and `⏎` on an empty line saves. With papers
+marked, the tags are added to all of them.
+
+**Citations: `c`.** A column opens on the right listing everything the paper
+cites, most cited first, and `tab` switches to the papers that cite it. Each
+shows title, authors, year and how often it is cited; ones already in your
+library are ticked. `y` copies *Title — Authors* ready to paste into a search,
+`Y` the title alone, `⏎` opens its DOI, `s` searches Google Scholar for it.
+The lists come from [OpenAlex](https://openalex.org), an open index that has
+reference lists even for publishers that hide them elsewhere. They are fetched
+once and kept beside the paper as `citations.json`, so the second look is
+instant and works offline; `R` refreshes. Only the paper's DOI is sent.
+OpenAlex's free tier is a small daily budget shared per network address; if
+you ever exhaust it, a free key goes in `FETCHPAPER_OPENALEX_KEY`.
 
 In the library, each paper carries, in small, the projects it is filed in. The
 preview also gives its size, page count and reading time, and when a search
@@ -184,6 +217,8 @@ matched the full text rather than the title, the passage it matched.
 | `y` | copy… — or, on a field, copy that field |
 | `space` `ctrl-a` | mark · mark everything shown |
 | `r` · `1`–`5` `0` | reading status · rating |
+| `t` | edit tags, with completion |
+| `c` | citations — what it cites, and with `tab` what cites it |
 | `a` | attach to this directory's shelf |
 | `d` | remove from this project · forget from the library |
 | `n` `e` | edit notes · edit `info.yaml` |
@@ -300,7 +335,10 @@ retagging or correcting a paper anywhere is seen everywhere. `notes.md` is the
 one file that belongs to the project alone.
 
 Each paper also gets a `thumb.png` of its first page in the library, made once
-for the browser's preview.
+for the browser's preview, and a `citations.json` the first time you open its
+citations. While a PDF is still downloading, `serve` keeps a small marker in
+`<library>/.pending/` for the browser's progress row; it is never a paper and
+is cleared when the save finishes or fails.
 
 ## No document, no save
 

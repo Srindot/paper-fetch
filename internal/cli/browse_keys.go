@@ -38,6 +38,13 @@ func (b *browser) key(in []byte) int {
 		return 1
 	}
 
+	if b.tagEdit != nil {
+		return b.tagKey(in)
+	}
+	if b.cites != nil && b.menu == "" && b.confirm == "" && !b.help {
+		return b.citeKey(in)
+	}
+
 	if b.menu != "" {
 		items := b.menuItems()
 		b.menu = ""
@@ -145,6 +152,14 @@ func (b *browser) key(in []byte) int {
 		b.doAttach()
 	case 'r':
 		b.cycleStatus()
+	case 't':
+		if b.listingPapers() {
+			b.openTagEditor()
+		}
+	case 'c':
+		if b.listingPapers() {
+			b.openCites()
+		}
 	case '0', '1', '2', '3', '4', '5':
 		if b.listingPapers() {
 			b.setRating(int(c - '0'))
@@ -209,6 +224,11 @@ func (b *browser) focusKey(in []byte) int {
 		b.doEditInfo()
 	case 'r':
 		b.cycleStatus()
+	case 't':
+		b.openTagEditor()
+	case 'c':
+		b.focus = false
+		b.openCites()
 	case '0', '1', '2', '3', '4', '5':
 		b.setRating(int(in[0] - '0'))
 	case 'p':
@@ -595,7 +615,22 @@ func (b *browser) doOpen() {
 		b.failed(err.Error())
 		return
 	}
-	b.say("opened " + clipText(it.e.Title, 50))
+	// Opening something you had not started means you are reading it now.
+	// Only those two states move; a paper marked read stays read.
+	if it.e.Status == "" || it.e.Status == "to-read" {
+		if err := paper.SetField(it.e.LibraryPath, "status", "reading"); err == nil {
+			it.e.Status = "reading"
+			b.forgetPaper(it)
+			refreshIndex()
+			b.say("opened · marked reading · " + clipText(it.e.Title, 40))
+			return
+		}
+	}
+	msg := "opened " + clipText(it.e.Title, 50)
+	if sp, ok := b.spot(it); ok && sp.Page > 1 {
+		msg += fmt.Sprintf(" · Okular resumes at p. %d", sp.Page)
+	}
+	b.say(msg)
 }
 
 // doAttach links the marked papers, or the one under the cursor, into the

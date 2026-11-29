@@ -113,6 +113,20 @@ arbitrary URLs on behalf of a web page.
    user edits them in the extractor's save popup. Tags arrive as an array on
    recent connectors and as a comma-delimited string on older ones; accept both.
 
+   The popup stays open after the PDF lands, and that is when most people
+   type tags, so `updateSession` keeps working after the paper is filed: the
+   session lives on for ten minutes and each update is applied to the paper
+   on disk — tags rewritten, a newly picked project attached (and an
+   unpicked one detached), the note written into `notes.md` while it still
+   holds only what the browser put there. Typed tags replace earlier typed
+   tags; the translator's own tags are always kept, as in Zotero's
+   `saveSession.js`. Closing the session at filing time, as the first version
+   did, answered every late edit with `SESSION_NOT_FOUND` and lost the tags.
+
+   `getSelectedCollection` offers existing tags for the popup's autocomplete
+   as `{"L1": [{"tag": "…", "type": 0}, …]}`, the shape `Zotero.Tags.getAll`
+   returns. The popup reads `item.tag`; bare strings autocomplete nothing.
+
 Errors are named: `METADATA_NOT_PROVIDED`, `SESSION_ID_NOT_PROVIDED`,
 `SESSION_NOT_FOUND`.
 

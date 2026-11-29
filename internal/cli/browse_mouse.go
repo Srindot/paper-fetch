@@ -110,6 +110,14 @@ func (b *browser) clickHit(h hit) {
 		}
 		b.focus = false
 		b.cursor = h.idx
+	case "cite":
+		if cv := b.cites; cv != nil {
+			if cv.cur[cv.tab] == h.idx {
+				b.citeKey([]byte{13})
+				return
+			}
+			cv.cur[cv.tab] = h.idx
+		}
 	case "field":
 		b.focus = true
 		if b.fieldCur == h.idx {

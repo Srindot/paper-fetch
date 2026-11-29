@@ -102,11 +102,14 @@ type browser struct {
 	fieldCur  int
 	detailOff int    // first line of the detail view shown
 	menu      string // "", "yank" or "open": a popup waiting for one key
-	pending   byte   // the first key of a two-key binding, such as g
+	tagEdit   *tagEditor
+	cites     *citesView // the citations pane, when open
+	pending   byte       // the first key of a two-key binding, such as g
 	marks     map[string]bool
 	hits      []hit
 	frame     *canvas  // the last frame drawn, for resolving mouse clicks
 	pages     sync.Map // library path -> page count, from pdfinfo
+	spots     sync.Map // library path -> spotCache: where Okular says you stopped
 
 	query  string
 	typing bool
@@ -126,6 +129,8 @@ type browser struct {
 	gen     int // bumped on reload, so a stale indexer stops
 	dirty   atomic.Bool
 	changed atomic.Bool // the index changed on disk: reload on the next tick
+
+	incoming atomic.Pointer[[]pendingCapture] // papers whose PDF is still downloading
 
 	graphics  bool
 	hidePage  bool // p: give the preview's height to text instead
