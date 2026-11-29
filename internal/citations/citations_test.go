@@ -66,3 +66,42 @@ func TestCacheRoundTrip(t *testing.T) {
 		t.Fatalf("round trip: %+v %v", out, err)
 	}
 }
+
+func TestListUnfoldsOneDirectionAndCaches(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		switch {
+		case r.URL.Path == "/works/W7":
+			w.Write([]byte(`{"id":"https://openalex.org/W7","referenced_works":["https://openalex.org/W8"]}`))
+		case strings.Contains(r.URL.RawQuery, "openalex%3AW8"):
+			w.Write([]byte(`{"results":[{"id":"https://openalex.org/W8","title":"Dynamic inflow","publication_year":1988}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+	cache := t.TempDir()
+
+	got, err := List("W7", References, cache)
+	if err != nil || len(got) != 1 || got[0].Title != "Dynamic inflow" {
+		t.Fatalf("list = %+v %v", got, err)
+	}
+	before := calls
+	if again, err := List("https://openalex.org/W7", References, cache); err != nil || len(again) != 1 {
+		t.Fatalf("cached list = %+v %v", again, err)
+	}
+	if calls != before {
+		t.Errorf("a cached branch went back to the network (%d → %d calls)", before, calls)
+	}
+}
+
+func TestLinkPrefersDOI(t *testing.T) {
+	if got := (Work{DOI: "10.1/x", ID: "W1"}).Link(); got != "https://doi.org/10.1/x" {
+		t.Errorf("link = %q", got)
+	}
+	if got := (Work{ID: "W1"}).Link(); got != "https://openalex.org/W1" {
+		t.Errorf("link without DOI = %q", got)
+	}
+}

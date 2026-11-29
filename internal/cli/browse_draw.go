@@ -1064,7 +1064,7 @@ var helpKeys = [][2]string{
 	{"r", "reading status: to-read · reading · read (o marks reading)"},
 	{"1–5  0", "rate · clear the rating"},
 	{"t", "edit tags — tab completes from tags you use"},
-	{"c", "citations: what it cites · tab: what cites it"},
+	{"c", "citation tree · l unfolds · y copies title—authors · u the link"},
 	{"a", "attach to this directory's shelf"},
 	{"d", "remove from project · forget from library"},
 	{"n  e", "edit notes · edit info.yaml"},

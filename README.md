@@ -123,10 +123,13 @@ projects, the directory you're standing in comes first.
   title, authors, abstract, DOI link, Markdown link, the PDF path, or the PDF
   file itself.
 - **`t` edits tags**, with completion from the tags you use.
-- **`c` shows citations.** A column on the right lists what the paper cites,
-  and `tab` switches to what cites it. Papers you already own are ticked.
-  `y` copies *Title — Authors* for a web search, `⏎` opens the DOI, `s`
-  searches Google Scholar.
+- **`c` opens the citation tree.** A column on the right lists what the
+  paper cites, and `tab` turns it round to what cites it. `l` unfolds any
+  paper in it into *its* references, fetched as you go, so you can walk back
+  to the foundations of a field or forward to the newest work. Papers you
+  already own are drawn in a different colour with a tick, and `⏎` jumps to
+  your copy. For the rest, `y` copies *Title — Authors*, `u` copies the link
+  and `Y` the title; `⏎` opens the link and `s` searches Google Scholar.
 - **`space` marks papers**, so copying, tagging, attaching, status and ratings
   apply to all of them at once.
 - **Links are clickable** and the mouse works. Hold shift to use your
@@ -141,7 +144,7 @@ projects, the directory you're standing in comes first.
 | `o` · `O` | open the PDF in Okular · open something else |
 | `y` | copy menu, or copy the selected field |
 | `t` | edit tags |
-| `c` | citations |
+| `c` | citation tree: `l` unfold, `h` fold, `y` copy, `u` link |
 | `r` · `1`–`5` `0` | reading status · rating |
 | `space` `ctrl-a` | mark · mark all |
 | `a` · `d` | attach here · remove / forget |
@@ -174,8 +177,11 @@ inflow a:dodic y:2015-2023 rt:>=3 is:unread has:notes
 
 Citations come from [OpenAlex](https://openalex.org), a free, open index that
 has reference lists even for publishers that hide them elsewhere. Only the
-paper's DOI is sent. Each list is fetched once and saved beside the paper as
-`citations.json`, so later looks are instant and work offline (`R` refreshes).
+paper's DOI is sent, or the OpenAlex id of a paper you unfold. Each list is
+fetched once and saved: a paper's own as `citations.json` beside it, branches
+you unfold in `<library>/.cache/openalex`. Walking back over the tree is
+instant and works offline (`R` refreshes the branch under the cursor). Papers
+in the tree are matched to your library by DOI, then by title.
 The free tier has a small daily budget shared per network address; if you run
 out, put a free key in `FETCHPAPER_OPENALEX_KEY`.
 

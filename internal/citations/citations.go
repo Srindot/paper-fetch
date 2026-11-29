@@ -238,3 +238,95 @@ func get(path string, q url.Values, into any) error {
 	}
 	return json.NewDecoder(resp.Body).Decode(into)
 }
+
+// Direction is which way a tree unfolds: towards what a paper cites, or
+// towards what cites it.
+type Direction int
+
+const (
+	References Direction = iota
+	CitedBy
+)
+
+func (d Direction) suffix() string {
+	if d == CitedBy {
+		return "cited-by"
+	}
+	return "references"
+}
+
+// List returns one direction of any paper's citations by its OpenAlex id,
+// owned or not: this is what unfolds a branch of the tree. Results are kept
+// in cacheDir, one small file per paper and direction, so a branch opened
+// once reopens instantly and offline. Each direction costs one or two
+// requests, and only the one asked for is fetched.
+func List(id string, d Direction, cacheDir string) ([]Work, error) {
+	id = shortID(id)
+	if id == "" {
+		return nil, ErrUnknown
+	}
+	file := ""
+	if cacheDir != "" {
+		file = filepath.Join(cacheDir, id+"."+d.suffix()+".json")
+		if raw, err := os.ReadFile(file); err == nil {
+			var cached []Work
+			if json.Unmarshal(raw, &cached) == nil {
+				return cached, nil
+			}
+		}
+	}
+
+	var out []Work
+	switch d {
+	case References:
+		var head struct {
+			References []string `json:"referenced_works"`
+		}
+		if err := get("/works/"+id, url.Values{"select": {"id,referenced_works"}}, &head); err != nil {
+			return nil, err
+		}
+		refs, err := works(head.References)
+		if err != nil {
+			return nil, err
+		}
+		out = refs
+	case CitedBy:
+		var page workPage
+		err := get("/works", url.Values{
+			"filter":   {"cites:" + id},
+			"sort":     {"cited_by_count:desc"},
+			"per-page": {fmt.Sprint(maxCitedBy)},
+			"select":   {workFields},
+		}, &page)
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range page.Results {
+			out = append(out, w.work())
+		}
+	}
+
+	if file != "" {
+		if err := os.MkdirAll(cacheDir, 0o755); err == nil {
+			if raw, err := json.Marshal(out); err == nil {
+				tmp := file + ".tmp"
+				if os.WriteFile(tmp, raw, 0o644) == nil {
+					_ = os.Rename(tmp, file)
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// Link is where a paper can be found on the web: its DOI if it has one,
+// otherwise its OpenAlex page, which links onward to every copy known.
+func (w Work) Link() string {
+	switch {
+	case w.DOI != "":
+		return "https://doi.org/" + w.DOI
+	case w.ID != "":
+		return "https://openalex.org/" + w.ID
+	}
+	return ""
+}
