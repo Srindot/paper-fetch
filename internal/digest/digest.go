@@ -71,13 +71,20 @@ var DefaultCategories = []string{"cs.RO", "eess.SY", "cs.LG", "cs.CV"}
 // two days of submissions cover one full mailing.
 const Days = 2
 
-const maxResults = 400
+// arXiv's API is paged. Four busy categories announce well over a thousand
+// papers in two days, so the newest Days are fetched a page at a time until
+// the window is covered. arXiv asks clients to pause between requests.
+var (
+	pageSize = 500
+	maxPages = 8
+	pause    = 3 * time.Second
+)
 
-var client = &http.Client{Timeout: 40 * time.Second}
+var client = &http.Client{Timeout: 60 * time.Second}
 
 var apiBase = "https://export.arxiv.org/api/query" // a variable for tests
 
-// Fetch asks arXiv for the newest submissions in the categories.
+// Fetch asks arXiv for the newest Days of submissions in the categories.
 func Fetch(categories []string) ([]Entry, error) {
 	if len(categories) == 0 {
 		return nil, errors.New("no categories to follow")
@@ -86,11 +93,62 @@ func Fetch(categories []string) ([]Entry, error) {
 	for _, c := range categories {
 		q = append(q, "cat:"+c)
 	}
+	query := strings.Join(q, " OR ")
+
+	var all []Entry
+	var newest time.Time
+	for page := 0; page < maxPages; page++ {
+		if page > 0 {
+			time.Sleep(pause)
+		}
+		es, err := fetchPage(query, page*pageSize)
+		if err != nil {
+			if page > 0 {
+				break // keep what arrived; the window is merely shorter
+			}
+			return nil, err
+		}
+		all = append(all, es...)
+		if len(es) < pageSize {
+			break // the end of the listing
+		}
+		oldest := es[0].Published
+		for _, e := range es {
+			if e.Published.After(newest) {
+				newest = e.Published
+			}
+			if e.Published.Before(oldest) {
+				oldest = e.Published
+			}
+		}
+		if oldest.Before(newest.Add(-Days * 24 * time.Hour)) {
+			break // the window is covered
+		}
+	}
+	return recent(dedupeEntries(all)), nil
+}
+
+// dedupeEntries drops repeats, which paging over a listing that grows while
+// it is read can produce.
+func dedupeEntries(es []Entry) []Entry {
+	seen := map[string]bool{}
+	out := es[:0]
+	for _, e := range es {
+		if !seen[e.ID] {
+			seen[e.ID] = true
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func fetchPage(query string, start int) ([]Entry, error) {
 	u := apiBase + "?" + url.Values{
-		"search_query": {strings.Join(q, " OR ")},
+		"search_query": {query},
 		"sortBy":       {"submittedDate"},
 		"sortOrder":    {"descending"},
-		"max_results":  {fmt.Sprint(maxResults)},
+		"start":        {fmt.Sprint(start)},
+		"max_results":  {fmt.Sprint(pageSize)},
 	}.Encode()
 	req, err := http.NewRequest(http.MethodGet, u, nil)
 	if err != nil {
@@ -145,7 +203,7 @@ func Fetch(categories []string) ([]Entry, error) {
 			out = append(out, e)
 		}
 	}
-	return recent(out), nil
+	return out, nil
 }
 
 // recent keeps the newest Days of submissions, measured from the newest one,

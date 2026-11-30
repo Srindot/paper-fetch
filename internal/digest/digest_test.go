@@ -1,6 +1,7 @@
 package digest
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -145,5 +146,44 @@ func TestAuthorsMustShareFirstNames(t *testing.T) {
 		if got := p.savedAuthor(name); got != want {
 			t.Errorf("%s: got %q, want %q", name, got, want)
 		}
+	}
+}
+
+// A listing longer than one page is read until it reaches back past the
+// window, and no further.
+func TestFetchPagesUntilTheWindowIsCovered(t *testing.T) {
+	defer func(ps, mp int, p time.Duration) { pageSize, maxPages, pause = ps, mp, p }(pageSize, maxPages, pause)
+	pageSize, maxPages, pause = 10, 20, 0
+
+	newest := time.Date(2026, 11, 27, 18, 0, 0, 0, time.UTC)
+	var starts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := r.URL.Query().Get("start")
+		starts = append(starts, start)
+		n := 0
+		fmt.Sscan(start, &n)
+		var b strings.Builder
+		b.WriteString(`<feed xmlns="http://www.w3.org/2005/Atom">`)
+		for i := n; i < n+10; i++ { // one paper every three hours, without end
+			at := newest.Add(-time.Duration(i) * 3 * time.Hour)
+			fmt.Fprintf(&b, `<entry><id>http://arxiv.org/abs/2611.%05dv1</id><title>Paper %d</title>
+				<published>%s</published></entry>`, i, i, at.Format(time.RFC3339))
+		}
+		b.WriteString(`</feed>`)
+		w.Write([]byte(b.String()))
+	}))
+	defer srv.Close()
+	apiBase = srv.URL
+
+	es, err := Fetch([]string{"cs.RO"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two days at one every three hours is 17 papers (both ends included).
+	if len(es) != 17 {
+		t.Errorf("entries = %d, want the 17 inside two days", len(es))
+	}
+	if len(starts) != 2 || starts[1] != "10" {
+		t.Errorf("pages asked = %v, want two", starts)
 	}
 }
