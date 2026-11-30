@@ -113,9 +113,10 @@ type browser struct {
 	pending   byte // the first key of a two-key binding, such as g
 	marks     map[string]bool
 	hits      []hit
-	frame     *canvas  // the last frame drawn, for resolving mouse clicks
-	pages     sync.Map // library path -> page count, from pdfinfo
-	spots     sync.Map // library path -> spotCache: where Okular says you stopped
+	frame     *canvas             // the last frame drawn, for resolving mouse clicks
+	pages     sync.Map            // library path -> page count, from pdfinfo
+	spots     sync.Map            // library path -> spotCache: where Okular says you stopped
+	gits      map[string]*gitInfo // project dir -> its repository, nil when none; guarded by mu
 
 	query  string
 	typing bool
@@ -172,6 +173,9 @@ func cmdBrowse(args []string) error {
 		b.query = q
 	}
 	b.refilter()
+	if startupNote != "" {
+		b.say(startupNote)
+	}
 
 	if !interactive() {
 		return b.printPlain()
@@ -520,6 +524,11 @@ func (b *browser) buildProjects() {
 		}
 		b.projects = append(b.projects, project{dir, n})
 	}
+	dirs := make([]string, 0, len(b.projects))
+	for _, p := range b.projects {
+		dirs = append(dirs, p.dir)
+	}
+	go b.lookupGits(dirs)
 	sort.Slice(b.projects, func(i, j int) bool {
 		ci, cj := b.projects[i].dir == b.cwd, b.projects[j].dir == b.cwd
 		if ci != cj {
@@ -778,4 +787,54 @@ func anyContains(list []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// lookupGits finds out, in the background, which projects are git
+// repositories and whose they are. Each is asked once per session.
+func (b *browser) lookupGits(dirs []string) {
+	b.mu.Lock()
+	if b.gits == nil {
+		b.gits = map[string]*gitInfo{}
+	}
+	var todo []string
+	for _, d := range dirs {
+		if _, asked := b.gits[d]; !asked {
+			b.gits[d] = nil
+			todo = append(todo, d)
+		}
+	}
+	b.mu.Unlock()
+	if len(todo) == 0 {
+		return
+	}
+	me := gitUser()
+	for _, d := range todo {
+		gi := lookupGit(d, me)
+		if gi == nil {
+			continue
+		}
+		b.mu.Lock()
+		b.gits[d] = gi
+		b.mu.Unlock()
+		b.dirty.Store(true)
+	}
+}
+
+func (b *browser) gitOf(dir string) *gitInfo {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.gits[dir]
+}
+
+// owner is how a repository's author is named in a list.
+func (gi *gitInfo) owner() string {
+	switch {
+	case gi.Mine:
+		return "you"
+	case gi.Author != "":
+		return gi.Author
+	case gi.Remote != "":
+		return strings.SplitN(gi.Remote, "/", 2)[0]
+	}
+	return "git"
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/srindot/paper-fetch/internal/extract"
 	"github.com/srindot/paper-fetch/internal/index"
@@ -46,7 +47,7 @@ func usage() string {
 		"    " + c("contents") + d(" [dir]            refresh contents.md in a directory") + "\n" +
 		"    " + c("export") + d(" [terms]            print BibTeX for matching papers") + "\n" +
 		"    " + c("reindex") + d("                   rebuild the index from the filesystem") + "\n" +
-		"    " + c("doctor") + d("                    report papers needing attention") + "\n\n" +
+		"    " + c("cleanup") + d("                   check papers, forget projects that are gone") + "\n\n" +
 		h("  more") + "\n" +
 		"    " + c("digest") + d(" [-cat cs.RO,…]     today's arXiv, ranked against your library") + "\n" +
 		"    " + c("mcp") + d("                       serve the library to an AI assistant (MCP)") + "\n\n" +
@@ -67,6 +68,11 @@ func Main(args []string) int {
 		fmt.Fprintf(os.Stderr, "%s %s\n", ok(gCheck()), secondary("moved your inbox to "+shortenPath(library.Root())))
 	} else if err != nil {
 		fmt.Fprintf(os.Stderr, "%s %v\n", bad(gWarn()), err)
+	}
+
+	if len(args) == 0 || !map[string]bool{"help": true, "--help": true, "-h": true, "version": true,
+		"--version": true, "-v": true, "serve": true, "service": true}[args[0]] {
+		adoptCwd()
 	}
 
 	// With no arguments at all, show the library. Looking at what you have is
@@ -127,8 +133,8 @@ func Main(args []string) int {
 		err = cmdContents(rest)
 	case "reindex":
 		err = cmdReindex(rest)
-	case "doctor":
-		err = cmdDoctor(rest)
+	case "cleanup", "doctor":
+		err = cmdCleanup(rest)
 	case "mcp":
 		err = cmdMCP(rest)
 	case "digest":
@@ -164,4 +170,29 @@ func requirePdftotext(fn func() error) error {
 		warnf("install it with: sudo apt install poppler-utils")
 	}
 	return fn()
+}
+
+// startupNote is said in the browser's status line when it opens, for news
+// that would otherwise scroll away under the full-screen view.
+var startupNote string
+
+// adoptCwd brings a cloned project's papers into the library; see adopt.go.
+func adoptCwd() {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return
+	}
+	rep, err := adoptHere(cwd)
+	if err != nil || !rep.any() {
+		return
+	}
+	var parts []string
+	if rep.Added > 0 {
+		parts = append(parts, plural(rep.Added, "paper")+" added to your library")
+	}
+	if rep.Joined > 0 {
+		parts = append(parts, plural(rep.Joined, "paper")+" you already had")
+	}
+	startupNote = "this project is now one of yours · " + strings.Join(parts, " · ")
+	fmt.Fprintf(os.Stderr, "%s %s\n", ok(gCheck()), secondary(startupNote))
 }

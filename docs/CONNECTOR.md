@@ -220,7 +220,7 @@ and all of it is easier now than retrofitted later.
 The mitigation is a conformance suite: port the cases in
 `server_connectorTest.js` into Go table tests, so a connector update that
 breaks us fails a test rather than silently dropping papers. Pin a known-good
-extractor version in the README and have `doctor` report the installed one.
+extractor version in the README and have `cleanup` report the installed one.
 
 **Failures must be loud.** The previous design disguised download failures as
 successes, and that is most of why the tool stopped being used. Every

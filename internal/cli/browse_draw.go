@@ -28,7 +28,7 @@ type glyphSet struct {
 	users, year, kind, journal, link, tag, search, sort string
 	help, check, warn, page, empty                      string
 	cite, url, added, notes, shelf                      string
-	bookmark, quote, digest                             string
+	bookmark, quote, digest, git                        string
 }
 
 // Nerd Font glyphs. kitty, WezTerm and Ghostty ship the symbols themselves, so
@@ -40,7 +40,7 @@ var nerd = glyphSet{
 	tag: "", search: "", sort: "",
 	help: "", check: "", warn: "", page: "", empty: "",
 	cite: "\uf10d", url: "\uf0ac", added: "\uf017", notes: "\uf044", shelf: "\uf02d",
-	bookmark: "\uf02e", quote: "\uf10e", digest: "\uf1ea",
+	bookmark: "\uf02e", quote: "\uf10e", digest: "\uf1ea", git: "\uf1d3",
 }
 
 var plainGlyphs = glyphSet{
@@ -49,7 +49,7 @@ var plainGlyphs = glyphSet{
 	users: "@", year: "#", kind: "~", journal: "&", link: ":",
 	tag: "#", search: "/", sort: "^", help: "?", check: "+", warn: "!", page: "=", empty: " ",
 	cite: "\"", url: "@", added: "+", notes: "*", shelf: "=",
-	bookmark: "^", quote: "\"", digest: "*",
+	bookmark: "^", quote: "\"", digest: "*", git: "git",
 }
 
 func (b *browser) g() glyphSet {
@@ -443,6 +443,10 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 			if pr.dir == b.cwd {
 				icon, h = g.here, rose
 				meta = "here  " + meta
+			}
+			if gi := b.gitOf(pr.dir); gi != nil {
+				meta = g.git + " " + clipText(gi.owner(), 18) + "  " + meta
+				name = gi.projectName(pr.dir)
 			}
 			y := r.y + i - b.offset
 			b.entry(c, r, y, icon, h, name, meta, muted, i == b.cursor, true)
@@ -1193,6 +1197,25 @@ func (b *browser) previewProject(c *canvas, r rect, pr project) {
 	c.put(r.x, r.y+1, elidePath(tildeHome(pr.dir), r.w), fgs(muted), lim)
 
 	y := r.y + 3
+	if gi := b.gitOf(pr.dir); gi != nil {
+		x = c.put(r.x, y, g.git+"  ", fgs(love), lim)
+		where := "a git repository"
+		if gi.Remote != "" {
+			where = gi.Remote
+		}
+		c.put(x, y, clipText(where, lim-x), fgs(text), lim)
+		y++
+		if gi.Author != "" {
+			x = c.put(r.x, y, g.users+"  ", fgs(iris), lim)
+			who := "by " + gi.Author
+			if gi.Mine {
+				who += " (you)"
+			}
+			c.put(x, y, clipText(who, lim-x), fgs(subtle), lim)
+			y++
+		}
+		y++
+	}
 	shelf := shelfOf(pr.dir)
 	x = c.put(r.x, y, g.shelf+"  ", fgs(pine), lim)
 	c.put(x, y, elidePath(tildeHome(shelf)+string(filepath.Separator), lim-x), fgs(pine), lim)

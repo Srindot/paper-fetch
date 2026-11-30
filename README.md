@@ -275,17 +275,41 @@ fetchpaper status                          # what's here, and whether serve is u
 fetchpaper contents [dir]                  # refresh contents.md
 fetchpaper export [terms]                  # BibTeX
 fetchpaper reindex                         # rebuild the index from disk
-fetchpaper doctor                          # papers needing attention
+fetchpaper cleanup                         # papers needing attention; forget deleted projects
 fetchpaper digest [-cat cs.RO,…]           # today's arXiv, ranked against your library
 fetchpaper mcp                             # serve the library to an AI assistant
 ```
+
+## Sharing a project
+
+A project's `literature_survey/` holds real files, so `git push` carries its
+papers. Clone someone's project (or your own, on a new machine) and run
+`fetchpaper` anywhere in it:
+
+```bash
+git clone git@github.com:alice/thesis.git && cd thesis
+fetchpaper        # ✓ this project is now one of yours · 23 papers added to your library
+```
+
+- **Every paper on its shelves joins your library**, with its tags and
+  record (their `notes.md` stays with the project). At the top of a
+  repository, every shelf in it is found (one per chapter, say).
+- **The clone becomes one of your projects**, listed with its repository and
+  author: `thesis/ch3   git Alice Smith  23`.
+- **Nothing in the clone changes**, so `git status` stays clean. Files that
+  are byte for byte the library's are linked to it, so they aren't stored
+  twice.
+- **A paper you already have keeps your tags.** Theirs don't merge into
+  yours.
+- **Delete the clone and the papers stay** in your library. Only the project
+  goes. `fetchpaper cleanup` then forgets where it was.
 
 ## Your files
 
 - **Hardlinks, not copies.** The PDF, `fulltext.md`, `info.yaml` and `ref.bib`
   exist once on disk, with a name in the library and a name in each project.
   `git`, `cp`, `tar` and `rsync` carry the real content, so a copied project
-  needs no library.
+  needs no library, and brings its papers into yours (see above).
 - **`info.yaml` is plain YAML**, and yours to edit. When fetchpaper changes
   tags, status or rating, it edits that one line in place, keeping your
   comments and any fields it doesn't know.
@@ -306,6 +330,7 @@ turns them off.
 ## Status
 
 Working: saving from the browser, wake-on-demand, the browser, project shelves,
+sharing projects through git,
 tags and keywords, reading state and Okular bookmarks, the citation tree, the
 daily digest, the MCP server, search, `contents.md`, export, and fetching from
 the terminal.

@@ -159,7 +159,7 @@ func cmdStatus(args []string) error {
 
 	if n := countLowConfidence(ix); n > 0 {
 		fmt.Printf("\n%s %s\n", warn(gWarn()),
-			secondary(fmt.Sprintf("%d paper(s) have uncertain metadata — run 'fetchpaper doctor'", n)))
+			secondary(fmt.Sprintf("%d paper(s) have uncertain metadata — run 'fetchpaper cleanup'", n)))
 	}
 	return nil
 }

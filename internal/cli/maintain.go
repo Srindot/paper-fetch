@@ -30,7 +30,7 @@ func cmdReindex(args []string) error {
 
 // cmdDoctor reports what needs a human: uncertain metadata, missing files, and
 // project copies that have been moved or deleted.
-func cmdDoctor(args []string) error {
+func cmdCleanup(args []string) error {
 	ix, err := index.Load()
 	if err != nil {
 		return err
