@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/srindot/paper-fetch/internal/index"
@@ -73,6 +74,12 @@ func (b *browser) key(in []byte) int {
 		return 1
 	}
 
+	if b.loc == paneFind && !b.typing && !b.focus && b.pending == 0 {
+		// The search tab reads its own query, arrows and ⏎ first.
+		if n := b.findKey(in); n > 0 {
+			return n
+		}
+	}
 	if in[0] == 0x1b {
 		return b.escape(in)
 	}
@@ -95,6 +102,8 @@ func (b *browser) key(in []byte) int {
 			b.jumpRoot(2)
 		case 'd':
 			b.jumpRoot(3)
+		case 's':
+			b.openFind()
 		case 'h':
 			b.goTo(paneRoot, "")
 		}
@@ -135,13 +144,15 @@ func (b *browser) key(in []byte) int {
 	case 9: // tab
 		b.jumpRoot((b.rootFor() + 1) % len(rootNames))
 	case '/':
-		b.typing = true
-		if !b.listingPapers() {
-			b.jumpRoot(0) // search finds papers, so go where papers are
+		if b.loc == paneRoot {
+			b.jumpRoot(0) // the roots are no list to filter: filter the library
 		}
+		b.typing = true
 	case 'S':
 		b.openSearch() // everything published, not just yours
 	case 's':
+		b.openFind()
+	case ',':
 		b.sort = (b.sort + 1) % sortMode(len(sortNames))
 		b.refilter()
 		b.say("sorted by " + sortNames[b.sort])
@@ -245,6 +256,9 @@ func (b *browser) focusKey(in []byte) int {
 		b.openCites(tabAuthors)
 	case 'S':
 		b.openSearch()
+	case 's':
+		b.focus = false
+		b.openFind()
 	case '0', '1', '2', '3', '4', '5':
 		b.setRating(int(in[0] - '0'))
 	case 'p':
@@ -317,6 +331,8 @@ func (b *browser) escape(in []byte) int {
 		case b.query != "":
 			b.query = ""
 			b.refilter()
+		case b.pin != nil:
+			b.back() // to the search that found these papers
 		case len(b.marks) > 0:
 			b.marks = map[string]bool{}
 			b.say("marks cleared")
@@ -429,6 +445,8 @@ func (b *browser) rootFor() int {
 		return 2
 	case paneDigest:
 		return 3
+	case paneFind:
+		return rootSearch
 	case paneRoot:
 		return b.cursor
 	}
@@ -442,6 +460,13 @@ func (b *browser) jumpRoot(i int) {
 	if rootPanes[i] == paneDigest {
 		b.openDigest(false)
 	}
+	if rootPanes[i] == paneFind {
+		if b.find == nil {
+			b.find = &finder{}
+		}
+		b.findSelect()
+		b.find.typing = strings.TrimSpace(b.find.query) == "" // nothing searched yet: type
+	}
 }
 
 // enter goes one level in. On a paper it moves the cursor into the preview,
@@ -451,12 +476,12 @@ func (b *browser) enter() {
 	case paneRoot:
 		b.jumpRoot(b.cursor)
 	case paneProjects:
-		if b.cursor < len(b.projects) {
-			b.goTo(paneProject, b.projects[b.cursor].dir)
+		if b.cursor < len(b.shownProjects) {
+			b.goTo(paneProject, b.shownProjects[b.cursor].dir)
 		}
 	case paneTags:
-		if b.cursor < len(b.tags) {
-			b.goTo(paneTag, b.tags[b.cursor].name)
+		if b.cursor < len(b.shownTags) {
+			b.goTo(paneTag, b.shownTags[b.cursor].name)
 		}
 	default:
 		if b.current() != nil {
@@ -471,14 +496,23 @@ func (b *browser) back() {
 		return
 	}
 	switch b.loc {
-	case paneLibrary, paneProjects, paneTags, paneDigest:
+	case paneLibrary, paneProjects, paneTags, paneDigest, paneFind:
+		if b.pin != nil {
+			// From an author's papers back to the search that found them.
+			b.pin = nil
+			b.loc = paneFind
+			b.rootCur = rootSearch
+			b.cursor, b.offset = 0, 0
+			b.findSelect()
+			return
+		}
 		root := b.rootFor()
 		b.goTo(paneRoot, "")
 		b.cursor = root
 	case paneProject:
 		scope := b.scope
 		b.goTo(paneProjects, "")
-		for i, pr := range b.projects {
+		for i, pr := range b.shownProjects {
 			if pr.dir == scope {
 				b.cursor = i
 			}
@@ -486,7 +520,7 @@ func (b *browser) back() {
 	case paneTag:
 		scope := b.scope
 		b.goTo(paneTags, "")
-		for i, t := range b.tags {
+		for i, t := range b.shownTags {
 			if t.name == scope {
 				b.cursor = i
 			}
@@ -495,6 +529,10 @@ func (b *browser) back() {
 }
 
 func (b *browser) goTo(p pane, scope string) {
+	if p != b.loc || scope != b.scope {
+		// A filter belongs to the list it was typed in, as in yazi.
+		b.query, b.typing, b.pin = "", false, nil
+	}
 	b.loc, b.scope = p, scope
 	b.cursor, b.offset, b.fieldCur, b.detailOff = 0, 0, 0, 0
 	b.refilter()

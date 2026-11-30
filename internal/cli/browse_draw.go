@@ -238,6 +238,11 @@ func (b *browser) drawHeader(c *canvas) {
 		crumb("#"+b.scope, tagHue(b.scope), true)
 	case paneDigest:
 		crumb("digest", love, true)
+	case paneFind:
+		crumb("search", rose, true)
+	}
+	if b.pin != nil && b.loc == paneLibrary {
+		crumb(b.pin.label, iris, true)
 	}
 	if it := b.current(); b.focus && it != nil {
 		crumb(clipText(it.e.Title, maxInt(10, c.w/3)), text, true)
@@ -254,6 +259,7 @@ func (b *browser) drawHeader(c *canvas) {
 		{"gp", "projects", len(b.projects), gold, b.rootFor() == 1 && b.loc != paneRoot},
 		{"gt", "tags", len(b.tags), iris, b.rootFor() == 2 && b.loc != paneRoot},
 		{"gd", "digest", b.digestCount(), love, b.rootFor() == 3 && b.loc != paneRoot},
+		{"gs", "search", b.findCount(), rose, b.rootFor() == rootSearch && b.loc != paneRoot},
 	}
 	width := 0
 	for _, t := range tabs {
@@ -378,6 +384,8 @@ func (b *browser) rootRow(c *canvas, r rect, i int, hovered, active bool) {
 		icon, h, n = g.tag, iris, len(b.tags)
 	case 3:
 		icon, h, n = g.digest, love, b.digestCount()
+	case rootSearch:
+		icon, h, n = g.search, rose, b.findCount()
 	}
 	b.entry(c, r, r.y+i, icon, h, rootNames[i], fmt.Sprint(n), muted, hovered, active)
 	b.hits = append(b.hits, hit{r.x, r.x + r.w, r.y + i, "root", i})
@@ -392,7 +400,7 @@ func (b *browser) drawParent(c *canvas, r rect) {
 		for i := range rootNames {
 			b.rootRow(c, r, i, i == b.cursor, true)
 		}
-	case paneLibrary, paneProjects, paneTags, paneDigest:
+	case paneLibrary, paneProjects, paneTags, paneDigest, paneFind:
 		for i := range rootNames {
 			b.rootRow(c, r, i, i == b.rootFor(), false)
 		}
@@ -430,14 +438,18 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 		}
 
 	case paneProjects:
-		if len(b.projects) == 0 {
+		if len(b.shownProjects) == 0 {
+			if b.query != "" {
+				b.emptyState(c, r, g.search, "No project matches", "esc clears the filter")
+				return
+			}
 			b.emptyState(c, r, g.folder, "No project holds a paper yet",
 				"open the library, pick a paper, press a")
 			return
 		}
 		b.scroll(r.h)
-		for i := b.offset; i < len(b.projects) && i < b.offset+r.h; i++ {
-			pr := b.projects[i]
+		for i := b.offset; i < len(b.shownProjects) && i < b.offset+r.h; i++ {
+			pr := b.shownProjects[i]
 			icon, h, meta := g.folder, gold, fmt.Sprint(pr.count)
 			name := filepath.Base(pr.dir)
 			if pr.dir == b.cwd {
@@ -454,13 +466,17 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 		}
 
 	case paneTags:
-		if len(b.tags) == 0 {
+		if len(b.shownTags) == 0 {
+			if b.query != "" {
+				b.emptyState(c, r, g.search, "No tag matches", "esc clears the filter")
+				return
+			}
 			b.emptyState(c, r, g.tag, "No tags yet", "tag papers in the browser popup, or with fetchpaper tag")
 			return
 		}
 		b.scroll(r.h)
-		for i := b.offset; i < len(b.tags) && i < b.offset+r.h; i++ {
-			t := b.tags[i]
+		for i := b.offset; i < len(b.shownTags) && i < b.offset+r.h; i++ {
+			t := b.shownTags[i]
 			y := r.y + i - b.offset
 			b.entry(c, r, y, g.tag, tagHue(t.name), t.name, fmt.Sprint(t.count), muted, i == b.cursor, true)
 			b.hits = append(b.hits, hit{r.x, r.x + r.w, y, "row", i})
@@ -468,6 +484,9 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 
 	case paneDigest:
 		b.drawDigestList(c, r)
+
+	case paneFind:
+		b.drawFindList(c, r)
 
 	default:
 		// Papers whose PDF is still on its way sit above the library, so
@@ -576,18 +595,22 @@ func (b *browser) drawPreview(c *canvas, r rect) *placement {
 			b.previewProjects(c, r)
 		case 2:
 			b.previewTags(c, r)
+		case rootSearch:
+			b.previewFindRoot(c, r)
 		default:
 			b.previewDigestRoot(c, r)
 		}
 	case paneDigest:
 		b.previewDigest(c, r)
+	case paneFind:
+		return b.previewFind(c, r)
 	case paneProjects:
-		if b.cursor < len(b.projects) {
-			b.previewProject(c, r, b.projects[b.cursor])
+		if b.cursor < len(b.shownProjects) {
+			b.previewProject(c, r, b.shownProjects[b.cursor])
 		}
 	case paneTags:
-		if b.cursor < len(b.tags) {
-			t := b.tags[b.cursor]
+		if b.cursor < len(b.shownTags) {
+			t := b.shownTags[b.cursor]
 			b.previewList(c, r, g.tag, tagHue(t.name), "#"+t.name, plural(t.count, "paper")+" carry this tag",
 				b.papersTagged(t.name))
 		}
@@ -971,7 +994,9 @@ func (b *browser) drawStatus(c *canvas) {
 	case b.confirm != "":
 		mode, mh = "FORGET", love
 	case b.typing:
-		mode, mh = "FIND", iris
+		mode, mh = "FILTER", iris
+	case b.loc == paneFind && b.find != nil && b.find.typing:
+		mode, mh = "SEARCH", rose
 	case b.tagEdit != nil:
 		mode, mh = "TAGS", iris
 	case b.cites != nil:
@@ -986,9 +1011,11 @@ func (b *browser) drawStatus(c *canvas) {
 	case paneRoot:
 		count = plural(len(b.all), "paper")
 	case paneProjects:
-		count = plural(len(b.projects), "project")
+		count = plural(len(b.shownProjects), "project")
 	case paneTags:
-		count = plural(len(b.tags), "tag")
+		count = plural(len(b.shownTags), "tag")
+	case paneFind:
+		count = plural(b.findCount(), "result")
 	case paneDigest:
 		count = b.digestStatus()
 	}
@@ -1014,6 +1041,7 @@ func (b *browser) drawStatus(c *canvas) {
 		x = c.put(x, y, fmt.Sprintf(" ● %d marked ", n), onb(baseC, iris), c.w)
 		x = c.put(x, y, g.capR, fgs(iris), c.w)
 	}
+	x = b.drawInputField(c, x+1, y)
 	x += 2
 
 	// Right side, built first so the message knows how much room it has.
@@ -1022,13 +1050,6 @@ func (b *browser) drawStatus(c *canvas) {
 		st style
 	}
 	var right []part
-	if b.query != "" || b.typing {
-		q := b.query
-		if b.typing {
-			q += "▏"
-		}
-		right = append(right, part{g.search + " " + q + "   ", fgs(love)})
-	}
 	right = append(right, part{g.sort + " " + sortNames[b.sort] + "   ", fgs(muted)})
 	right = append(right, part{"? help   ", fgs(muted)})
 	pos := " 0/0 "
@@ -1077,9 +1098,10 @@ var helpKeys = [][2]string{
 	{"l  →  ⏎", "go in — on a paper, its fields"},
 	{"h  ←  esc", "go back"},
 	{"gg  G", "top · bottom"},
-	{"gl gp gt  tab", "library · projects · tags"},
+	{"gl gp gt gd gs  tab", "library · projects · tags · digest · search"},
 	{"ctrl-d ctrl-u", "half a page"},
-	{"/", "search  a: j: tag: y:2015-2023 rt:>=3 is:read has:notes"},
+	{"s", "search everything you have: papers, authors, tags, keywords, projects"},
+	{"/", "filter this list  a: j: tag: y:2015-2023 rt:>=3 is:read has:notes"},
 	{"", ""},
 	{"o", "open the PDF in Okular"},
 	{"O", "open… link, notes, full text, record, folder"},
@@ -1097,7 +1119,8 @@ var helpKeys = [][2]string{
 	{"a", "attach to this directory's shelf"},
 	{"d", "remove from project · forget from library"},
 	{"n  e", "edit notes · edit info.yaml"},
-	{"s  p", "cycle sort · show or hide the first page"},
+	{",  p", "cycle sort · show or hide the first page"},
+	{"W", "Google Scholar, on a paper or author from the web"},
 	{"R  q", "reload · quit"},
 }
 
@@ -1498,4 +1521,38 @@ func (b *browser) matchSnippet(it *item) string {
 		return strings.Join(strings.Fields(body[lo:hi]), " ")
 	}
 	return ""
+}
+
+// drawInputField is the text being typed, at the bottom left beside the
+// mode, as in yazi: the / filter on the list in front of you, or the search
+// tab's query. A filter stays shown, without the caret, while it applies.
+func (b *browser) drawInputField(c *canvas, x, y int) int {
+	gl := b.g()
+	var sigil, query string
+	var typing bool
+	var h hue
+	switch {
+	case b.loc == paneFind && b.find != nil:
+		sigil, query, typing, h = gl.search, b.find.query, b.find.typing, rose
+	case b.typing || b.query != "":
+		sigil, query, typing, h = "/", b.query, b.typing, iris
+	default:
+		return x
+	}
+	room := max(12, c.w/3)
+	shown := query
+	if w := textWidth(shown); w > room-6 {
+		r := []rune(shown)
+		shown = "…" + string(r[len(r)-(room-7):]) // keep the end, where you are typing
+	}
+	x = c.put(x, y, gl.capL, fgs(surfaceC), c.w)
+	x = c.put(x, y, " "+sigil+" ", style{fg: h, bg: surfaceC, hasFg: true, hasBg: true, bold: true}, c.w)
+	x = c.put(x, y, shown, style{fg: text, bg: surfaceC, hasFg: true, hasBg: true}, c.w)
+	if typing {
+		x = c.put(x, y, "▏", style{fg: rose, bg: surfaceC, hasFg: true, hasBg: true}, c.w)
+	} else if query == "" {
+		x = c.put(x, y, " ", style{bg: surfaceC, hasBg: true}, c.w)
+	}
+	x = c.put(x, y, " ", style{bg: surfaceC, hasBg: true}, c.w)
+	return c.put(x, y, gl.capR, fgs(surfaceC), c.w)
 }

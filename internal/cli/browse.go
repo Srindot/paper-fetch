@@ -53,13 +53,17 @@ const (
 	paneTags
 	paneTag
 	paneDigest
+	paneFind
 )
 
 // The roots, always in the left column.
-var rootNames = []string{"library", "projects", "tags", "digest"}
+var rootNames = []string{"library", "projects", "tags", "digest", "search"}
+
+// rootSearch is the search tab's place among the roots.
+const rootSearch = 4
 
 // rootPanes is the pane each root opens.
-var rootPanes = []pane{paneLibrary, paneProjects, paneTags, paneDigest}
+var rootPanes = []pane{paneLibrary, paneProjects, paneTags, paneDigest, paneFind}
 
 type tagCount struct {
 	name  string
@@ -117,6 +121,11 @@ type browser struct {
 	pages     sync.Map            // library path -> page count, from pdfinfo
 	spots     sync.Map            // library path -> spotCache: where Okular says you stopped
 	gits      map[string]*gitInfo // project dir -> its repository, nil when none; guarded by mu
+
+	find          *finder    // the search tab
+	pin           *pinned    // the library narrowed to an author's or keyword's papers
+	shownProjects []project  // the projects list after the / filter
+	shownTags     []tagCount // the tags list after the / filter
 
 	query  string
 	typing bool
@@ -529,6 +538,7 @@ func (b *browser) buildProjects() {
 		dirs = append(dirs, p.dir)
 	}
 	go b.lookupGits(dirs)
+	b.filterLists()
 	sort.Slice(b.projects, func(i, j int) bool {
 		ci, cj := b.projects[i].dir == b.cwd, b.projects[j].dir == b.cwd
 		if ci != cj {
@@ -564,6 +574,7 @@ func (b *browser) buildTags() {
 		names[i] = t.name
 	}
 	assignTagHues(names)
+	b.filterLists()
 }
 
 func hasTag(it *item, tag string) bool {
@@ -589,16 +600,26 @@ func (b *browser) rowCount() int {
 	case paneRoot:
 		return len(rootNames)
 	case paneProjects:
-		return len(b.projects)
+		return len(b.shownProjects)
 	case paneTags:
-		return len(b.tags)
+		return len(b.shownTags)
 	case paneDigest:
 		return len(b.digestRows())
+	case paneFind:
+		if b.find == nil {
+			return 0
+		}
+		return len(b.find.rows)
 	}
 	return len(b.shown)
 }
 
 func (b *browser) refilter() {
+	b.filterLists()
+	if b.loc == paneDigest && b.digest != nil {
+		q := b.query
+		b.relayout(func(dv *digestView) { dv.match = q })
+	}
 	f := parseQuery(b.query)
 	type scored struct{ idx, score int }
 	var hits []scored
@@ -609,6 +630,9 @@ func (b *browser) refilter() {
 			continue
 		}
 		if b.loc == paneTag && !hasTag(it, b.scope) {
+			continue
+		}
+		if b.pin != nil && b.loc == paneLibrary && !b.pin.items[it] {
 			continue
 		}
 		if s, ok := f.match(it); ok {
@@ -655,6 +679,12 @@ func (b *browser) clampCursor() {
 }
 
 func (b *browser) current() *item {
+	if b.loc == paneFind && b.find != nil {
+		if b.cursor >= 0 && b.cursor < len(b.find.rows) {
+			return b.find.rows[b.cursor].it // nil unless a paper
+		}
+		return nil
+	}
 	if !b.listingPapers() {
 		return nil
 	}
@@ -842,4 +872,29 @@ func (gi *gitInfo) owner() string {
 		return strings.SplitN(gi.Remote, "/", 2)[0]
 	}
 	return "git"
+}
+
+// filterLists applies the / filter to the projects and tags lists: every
+// word must appear in a project's path (or its repository's owner) or in a
+// tag's name.
+func (b *browser) filterLists() {
+	words := findWords(b.query)
+	b.shownProjects = b.shownProjects[:0]
+	for _, pr := range b.projects {
+		hay := pr.dir
+		if b.loc == paneProjects && len(words) > 0 {
+			if gi := b.gitOf(pr.dir); gi != nil {
+				hay += " " + gi.Author + " " + gi.Remote
+			}
+		}
+		if b.loc != paneProjects || len(words) == 0 || hasAll(hay, words) {
+			b.shownProjects = append(b.shownProjects, pr)
+		}
+	}
+	b.shownTags = b.shownTags[:0]
+	for _, t := range b.tags {
+		if b.loc != paneTags || len(words) == 0 || hasAll(t.name, words) {
+			b.shownTags = append(b.shownTags, t)
+		}
+	}
 }

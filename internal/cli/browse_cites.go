@@ -348,7 +348,7 @@ func (b *browser) citeKey(in []byte) int {
 				b.report(openExternal(link), "opened "+link)
 			}
 			return 1
-		case 's':
+		case 'W':
 			b.report(openExternal(scholarAuthorURL(au.Name)), "searching Google Scholar for "+au.Name)
 			return 1
 		}
@@ -426,10 +426,16 @@ func (b *browser) citeKey(in []byte) int {
 		} else {
 			b.report(openExternal(scholarURL(*w)), "searching Google Scholar")
 		}
-	case 's':
+	case 'W':
 		if w != nil {
 			b.report(openExternal(scholarURL(*w)), "searching Google Scholar")
 		}
+	case 's':
+		// s searches your library from anywhere, this column included.
+		b.cites = nil
+		b.mu.Unlock()
+		b.openFind()
+		b.mu.Lock()
 	case 3:
 		b.quit = true
 	}

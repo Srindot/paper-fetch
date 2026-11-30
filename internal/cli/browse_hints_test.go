@@ -32,11 +32,11 @@ func TestHintsFollowWhatYouAreDoing(t *testing.T) {
 		setup func()
 		want  []string
 	}{
-		{"library list", func() {}, []string{"o", "l", "y", "t", "c", "r", "a", "space", "/", "?"}},
+		{"library list", func() {}, []string{"o", "l", "y", "t", "c", "r", "a", "space", "/", "s", "?"}},
 		{"marked", func() { b.marks["/nowhere/a"] = true }, []string{"space", "y", "t", "a", "esc"}},
 		{"fields", func() { b.marks = map[string]bool{}; b.focus = true }, []string{"j k", "y", "⏎", "h"}},
 		{"search", func() { b.focus = false; b.typing = true }, []string{"⏎", "esc", "a: j: t: kw:"}},
-		{"citations", func() { b.typing = false; b.cites = &citesView{it: b.all[0]} }, []string{"l", "h", "y", "u", "Y", "s", "tab"}},
+		{"citations", func() { b.typing = false; b.cites = &citesView{it: b.all[0]} }, []string{"l", "h", "y", "u", "Y", "W", "tab"}},
 		{"tags", func() { b.cites = nil; b.tagEdit = &tagEditor{} }, []string{"tab", "⏎", "esc"}},
 	}
 	for _, tc := range cases {

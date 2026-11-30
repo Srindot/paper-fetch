@@ -32,28 +32,33 @@ func (b *browser) hints() []hint {
 		return []hint{k("letter", "pick from the menu"), k("esc", "cancel", 0x1b)}
 	case b.confirm != "":
 		return []hint{k("y", "yes", 'y'), k("n", "no", 'n')}
+	case b.typing && !b.listingPapers():
+		return []hint{k("type", "to filter this list"), k("⏎", "done", 13), k("esc", "stop typing", 0x1b), k("ctrl-w", "delete word", 23)}
 	case b.typing:
-		return []hint{k("type", "to filter"), k("⏎", "done", 13), k("esc", "clear", 0x1b), k("ctrl-w", "delete word", 23),
+		return []hint{k("type", "to filter"), k("⏎", "done", 13), k("esc", "stop typing", 0x1b), k("ctrl-w", "delete word", 23),
 			k("a: j: t: kw:", "author journal tag keyword"), k("y: rt: is: has:", "year rating state present")}
+	case b.loc == paneFind && b.find != nil && b.find.typing:
+		return []hint{k("type", "papers · authors · tags · keywords · projects"), k("↑↓", "choose"), k("⏎", "go", 13),
+			k("ctrl-w", "delete word", 23), k("esc", "browse results", 0x1b)}
 	case b.searching():
 		return []hint{k("type", "a topic or a researcher's name"), k("⏎", "search", 13), k("ctrl-w", "delete word", 23),
 			k("esc", "cancel", 0x1b)}
 	case b.cites != nil && b.cites.search != nil && b.onAuthorRow():
 		return []hint{k("j k", "move"), k("l", "their papers", 'l'), k("y", "copy name", 'y'),
-			k("u", "copy profile link", 'u'), k("o", "open profile", 'o'), k("s", "Google Scholar", 's'),
+			k("u", "copy profile link", 'u'), k("o", "open profile", 'o'), k("W", "Google Scholar", 'W'),
 			k("tab", "papers ⇄ researchers", 9), k("/", "new search", '/'), k("esc", "close", 0x1b)}
 	case b.cites != nil && b.cites.search != nil:
 		return []hint{k("j k", "move"), k("l", "unfold references", 'l'), k("y", "copy title — authors", 'y'),
-			k("u", "copy link", 'u'), k("⏎", "open · go to yours", 13), k("s", "Google Scholar", 's'),
+			k("u", "copy link", 'u'), k("⏎", "open · go to yours", 13), k("W", "Google Scholar", 'W'),
 			k("tab", "papers ⇄ researchers", 9), k("/", "new search", '/'), k("esc", "close", 0x1b)}
 	case b.cites != nil && b.onAuthorRow():
 		return []hint{k("j k", "move"), k("l", "their papers", 'l'), k("h", "fold / up", 'h'),
 			k("y", "copy name", 'y'), k("u", "copy profile link", 'u'), k("o", "open profile", 'o'),
-			k("s", "Google Scholar", 's'), k("tab", "references · cited by · authors", 9), k("esc", "close", 0x1b)}
+			k("W", "Google Scholar", 'W'), k("tab", "references · cited by · authors", 9), k("esc", "close", 0x1b)}
 	case b.cites != nil:
 		return []hint{k("j k", "move"), k("l", "unfold", 'l'), k("h", "fold / up", 'h'),
 			k("y", "copy title — authors", 'y'), k("u", "copy link", 'u'), k("Y", "copy title", 'Y'),
-			k("⏎", "open · go to yours", 13), k("s", "Google Scholar", 's'),
+			k("⏎", "open · go to yours", 13), k("W", "Google Scholar", 'W'),
 			k("tab", "references · cited by · authors", 9), k("R", "refresh", 'R'), k("esc", "close", 0x1b)}
 	case b.focus:
 		return []hint{k("j k", "field"), k("y", "copy this field", 'y'), k("⏎", "open it", 13),
@@ -63,13 +68,16 @@ func (b *browser) hints() []hint {
 	switch b.loc {
 	case paneRoot:
 		return []hint{k("j k", "move"), k("l", "open", 'l'), k("gl gp gt", "library · projects · tags"),
-			k("/", "search", '/'), k("?", "all keys", '?'), k("q", "quit", 'q')}
+			k("s", "search", 's'), k("/", "filter", '/'), k("?", "all keys", '?'), k("q", "quit", 'q')}
 	case paneProjects:
-		return []hint{k("j k", "move"), k("l", "open project", 'l'), k("h", "back", 'h'),
+		return []hint{k("j k", "move"), k("l", "open project", 'l'), k("/", "filter", '/'), k("h", "back", 'h'),
 			k("gl gt", "library · tags"), k("?", "all keys", '?')}
 	case paneTags:
-		return []hint{k("j k", "move"), k("l", "papers with this tag", 'l'), k("h", "back", 'h'),
+		return []hint{k("j k", "move"), k("l", "papers with this tag", 'l'), k("/", "filter", '/'), k("h", "back", 'h'),
 			k("gl gp", "library · projects"), k("?", "all keys", '?')}
+	case paneFind:
+		return []hint{k("j k", "move"), k("⏎", "go there", 13), k("/", "type again", '/'), k("o", "open PDF", 'o'),
+			k("y", "copy…", 'y'), k("S", "search online", 'S'), k("h", "back", 'h'), k("?", "all keys", '?')}
 	case paneDigest:
 		only := k("f", "only this topic", 'f')
 		seen := k("a", "include seen", 'a')
@@ -91,13 +99,13 @@ func (b *browser) hints() []hint {
 			return []hint{k("j k", "move"), fold, only, seen, k("R", "fetch again", 'R'), k("h", "back", 'h'), k("?", "all keys", '?')}
 		}
 		return []hint{k("j k", "move"), k("⏎", "open on arXiv · save it there", 13), k("y", "copy title — authors", 'y'),
-			k("u", "copy link", 'u'), only, seen, k("P", "open PDF", 'P'), k("s", "Google Scholar", 's'),
+			k("u", "copy link", 'u'), only, seen, k("P", "open PDF", 'P'), k("W", "Google Scholar", 'W'),
 			k("R", "fetch again", 'R'), k("h", "heading", 'h'), k("?", "all keys", '?')}
 	}
 
 	// A list of papers.
 	if b.current() == nil {
-		return []hint{k("h", "back", 'h'), k("/", "search", '/'), k("gl gp gt", "library · projects · tags"), k("?", "all keys", '?')}
+		return []hint{k("h", "back", 'h'), k("/", "filter", '/'), k("s", "search", 's'), k("gl gp gt", "library · projects · tags"), k("?", "all keys", '?')}
 	}
 	if n := len(b.marks); n > 0 {
 		return []hint{k("space", "mark / unmark", ' '), k("y", fmt.Sprintf("copy %d", n), 'y'),
@@ -111,7 +119,7 @@ func (b *browser) hints() []hint {
 	} else {
 		hs = append(hs, k("a", "attach here", 'a'))
 	}
-	return append(hs, k("space", "mark", ' '), k("/", "search", '/'), k("n", "notes", 'n'),
+	return append(hs, k("space", "mark", ' '), k("/", "filter", '/'), k("s", "search", 's'), k("n", "notes", 'n'),
 		k("O", "open…", 'O'), k("?", "all keys", '?'))
 }
 

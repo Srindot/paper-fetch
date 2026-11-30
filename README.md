@@ -151,8 +151,9 @@ clicking a key in the bar runs it.
 |---|---|
 | `j` `k` · `gg` `G` · `ctrl-d` `ctrl-u` | move |
 | `l` `⏎` · `h` `esc` | go in · go back |
-| `gl` `gp` `gt` `gd` `tab` | library · projects · tags · digest |
-| `/` | search |
+| `gl` `gp` `gt` `gd` `gs` `tab` | library · projects · tags · digest · search |
+| `s` | search everything you have |
+| `/` | filter the list in front of you |
 | `o` · `O` | open the PDF in Okular · open something else |
 | `y` | copy menu, or copy the selected field |
 | `t` | edit tags |
@@ -163,13 +164,34 @@ clicking a key in the bar runs it.
 | `space` `ctrl-a` | mark · mark all |
 | `a` · `d` | attach here · remove / forget |
 | `n` · `e` | edit notes · edit `info.yaml` |
-| `s` · `p` | sort · hide the first page |
+| `,` · `p` | sort · hide the first page |
+| `W` | Google Scholar, on a paper or researcher from the web |
 | `?` `R` `q` | help · reload · quit |
 
-### Search
+### Search and filter
 
-Search covers titles, authors, journals, tags, keywords and the full text.
-Prefixes narrow it down, and you can combine them:
+**`s` searches everything you have.** It's the **search** tab beside
+library · projects · tags · digest (`gs`), and `s` from anywhere opens it
+ready to type. Results come as you type, grouped by what matched:
+
+```
+PAPERS 3        title, authors, abstract, journal, tags, full text
+AUTHORS 2       ⏎ lists their papers (h goes back to the search)
+TAGS 1          ⏎ opens the tag
+KEYWORDS 2      ⏎ lists the papers carrying it
+PROJECTS 1      ⏎ opens the project
+search everything published for "…"   (OpenAlex, as S)
+```
+
+`↑` `↓` choose while typing and `⏎` goes. `esc` leaves the results to browse
+with `j` `k`, and `/` types again. `o` and `y` work on a paper result.
+
+**`/` filters the list in front of you**, as in yazi: the papers in the
+library, a project or a tag, the projects, the tags, or the digest. The text
+field sits at the bottom left. A filter belongs to its list: it clears when
+you move to another, and `esc` clears it in place.
+
+On papers, the filter and search understand prefixes, which can be combined:
 
 ```
 inflow a:dodic y:2015-2023 rt:>=3 is:unread has:notes

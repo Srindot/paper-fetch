@@ -34,6 +34,7 @@ type digestView struct {
 	all    bool            // include what was shown on earlier days
 	filter string          // a section key: only this topic
 	opened map[string]bool // sections opened or closed this session, over the defaults
+	match  string          // the / filter
 
 	built bool
 	plan  digestPlan
@@ -88,7 +89,17 @@ func (dv *digestView) isOpen(key string, cfg digestConfig, onlyOther bool) bool 
 // Caller holds b.mu.
 func (dv *digestView) rebuild() {
 	cfg := loadDigestConfig()
-	dv.plan = planDigest(dv.items, dv.seen, time.Now().Format("2006-01-02"), dv.all, cfg.show())
+	items := dv.items
+	if words := findWords(dv.match); len(words) > 0 {
+		items = nil
+		for _, r := range dv.items {
+			hay := r.Title + " " + strings.Join(r.Authors, " ") + " " + r.Topic + " " + r.Primary + " " + strings.Join(r.Why, " ")
+			if hasAll(hay, words) {
+				items = append(items, r)
+			}
+		}
+	}
+	dv.plan = planDigest(items, dv.seen, time.Now().Format("2006-01-02"), dv.all, cfg.show())
 	onlyOther := len(dv.plan.Sections) == 1 && dv.plan.Sections[0].Topic == ""
 	dv.rows = dv.rows[:0]
 	for _, sec := range dv.plan.Sections {
@@ -354,7 +365,7 @@ func (b *browser) digestKey(c byte) bool {
 		b.copied(r.Title, "copied title")
 	case 'u':
 		b.copied(r.Link(), "copied link · "+r.Link())
-	case 's':
+	case 'W':
 		b.report(openExternal(scholarURL(citationsWork(*r))), "searching Google Scholar")
 	default:
 		return false
