@@ -64,13 +64,14 @@ func TestMCPServesTheLibrary(t *testing.T) {
 		call(7, "add_tags", `{"id":"`+id+`","tags":["history"]}`),
 		call(8, "get_paper", `{"id":"nonsense"}`),
 		`{"jsonrpc":"2.0","id":9,"method":"no/such"}`,
+		call(10, "add_tags", `{"id":"doi:","tags":["wrong"]}`),
 	)
 
 	init := r[1]["result"].(map[string]any)
 	if init["protocolVersion"] != "2025-06-18" || init["serverInfo"].(map[string]any)["name"] != "fetchpaper" {
 		t.Errorf("initialize = %v", init)
 	}
-	if len(r) != 9 {
+	if len(r) != 10 {
 		t.Errorf("replies = %d; a notification must get none", len(r))
 	}
 	tools := r[2]["result"].(map[string]any)["tools"].([]any)
@@ -95,6 +96,9 @@ func TestMCPServesTheLibrary(t *testing.T) {
 	}
 	if res := r[8]["result"].(map[string]any); res["isError"] != true {
 		t.Errorf("an unknown paper should be a tool error the model can read: %v", res)
+	}
+	if res := r[10]["result"].(map[string]any); res["isError"] != true {
+		t.Errorf("an empty id must not pick some paper: %v", res)
 	}
 	if r[9]["error"] == nil {
 		t.Error("an unknown method should be a protocol error")

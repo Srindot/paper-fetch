@@ -287,7 +287,11 @@ func callTool(name string, raw json.RawMessage, cwd string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		tags := applyTagChange(e.Tags, a.Tags, nil)
+		current := e.Tags
+		if p, err := paper.LoadInfo(e.LibraryPath); err == nil {
+			current = p.Tags // the file wins over the index: it may be edited by hand
+		}
+		tags := applyTagChange(current, a.Tags, nil)
 		if err := paper.SetTags(e.LibraryPath, tags); err != nil {
 			return "", err
 		}
@@ -303,9 +307,18 @@ func paperID(e index.Entry) string { return filepath.Base(e.LibraryPath) }
 // cite key, its DOI or its arXiv id.
 func resolvePaper(entries []index.Entry, id string) (index.Entry, error) {
 	id = strings.TrimSpace(id)
-	low := strings.ToLower(strings.TrimPrefix(strings.TrimPrefix(id, "doi:"), "arXiv:"))
+	low := strings.ToLower(id)
+	for _, prefix := range []string{"doi:", "arxiv:"} {
+		low = strings.TrimPrefix(low, prefix)
+	}
+	low = strings.TrimSpace(low)
+	if low == "" {
+		// An empty id would otherwise match the first paper without a DOI.
+		return index.Entry{}, fmt.Errorf("give a paper id; search_papers lists them")
+	}
 	for _, e := range entries {
-		if paperID(e) == id || strings.ToLower(e.DOI) == low || strings.ToLower(e.ArxivID) == low {
+		if paperID(e) == id || (e.DOI != "" && strings.ToLower(e.DOI) == low) ||
+			(e.ArxivID != "" && strings.ToLower(e.ArxivID) == low) {
 			return e, nil
 		}
 	}

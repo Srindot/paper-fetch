@@ -8,12 +8,14 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // harness builds a server whose captures are collected rather than filed.
 type harness struct {
 	t       *testing.T
 	h       http.Handler
+	srv     *Server
 	filed   []Capture
 	revised []Revision
 	events  []Event
@@ -42,7 +44,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hs.h = h
+	hs.h, hs.srv = h, s
 	return hs
 }
 
@@ -522,5 +524,53 @@ func TestEventsCarryAStableKey(t *testing.T) {
 	}
 	if opened == "" || opened != filed {
 		t.Errorf("opened key %q, filed key %q: the browser pairs them to show a download", opened, filed)
+	}
+}
+
+func TestTimedOutSaveStillFilesTheDocumentsThatArrived(t *testing.T) {
+	hs := newHarness(t)
+	w := hs.post("/connector/saveItems", map[string]any{
+		"sessionID": "multi",
+		"items": []map[string]any{
+			{"id": "a", "itemType": "journalArticle", "title": "Has a PDF"},
+			{"id": "b", "itemType": "journalArticle", "title": "Paywalled"},
+		},
+	}, nil)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("saveItems code = %d", w.Code)
+	}
+	attach(t, hs, "multi", "a", pdfBytes)
+	if len(hs.filed) != 0 {
+		t.Fatal("filed before the other document had its chance")
+	}
+
+	hs.srv.reapAt(time.Now().Add(24 * time.Hour))
+	if len(hs.filed) != 1 || hs.filed[0].Paper.Title != "Has a PDF" {
+		t.Fatalf("filed = %+v, want the paper whose PDF arrived", hs.filed)
+	}
+	var rejected []string
+	for _, e := range hs.events {
+		if e.Kind == EventRejected {
+			rejected = append(rejected, e.Title)
+		}
+	}
+	if len(rejected) != 1 || rejected[0] != "Paywalled" {
+		t.Errorf("rejected = %v, want only the paper with no PDF", rejected)
+	}
+}
+
+func TestOnlyOfferedDestinationsAreAccepted(t *testing.T) {
+	hs := newHarness(t)
+	saveOneItem(t, hs, "s8")
+	attach(t, hs, "s8", "item-a", pdfBytes)
+	for _, target := range []string{"C/etc", "C../../tmp", "Cfoo", "/home/u/thesis/ch3"} {
+		hs.post("/connector/updateSession", map[string]any{
+			"sessionID": "s8", "target": target, "tags": []string{"x"},
+		}, nil)
+	}
+	for _, r := range hs.revised {
+		if r.Target != "" {
+			t.Errorf("an unoffered destination got through: %q", r.Target)
+		}
 	}
 }

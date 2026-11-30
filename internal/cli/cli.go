@@ -33,7 +33,8 @@ func usage() string {
 		"    " + c("open") + d(" [terms]              open the PDF") + "\n" +
 		"    " + c("notes") + d(" [terms]             edit your notes in $EDITOR") + "\n\n" +
 		h("  organise") + "\n" +
-		"    " + c("list") + d(" [terms] [-tag T] [-l] list papers") + "\n" +
+		"    " + c("list") + d(" [terms] [-tag T] [-l]") + "\n" +
+		"                              " + d("list papers") + "\n" +
 		"    " + c("search") + d(" <terms>            search everything you own") + "\n" +
 		"    " + c("tags") + d("                      every tag, by frequency") + "\n" +
 		"    " + c("tag") + d(" <tag>... [-- dir]     add or remove tags (-tag removes)") + "\n" +

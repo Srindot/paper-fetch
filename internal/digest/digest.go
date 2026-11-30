@@ -199,11 +199,12 @@ func Cached(dir string, categories []string, maxAge time.Duration, refresh bool)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	if err := os.MkdirAll(dir, 0o755); err == nil {
-		if raw, err := json.Marshal(es); err == nil {
-			tmp := file + ".tmp"
-			if os.WriteFile(tmp, raw, 0o644) == nil {
-				_ = os.Rename(tmp, file)
+	// arXiv sometimes answers with an empty feed; keeping that for hours
+	// would hide the day's papers until R is pressed.
+	if len(es) > 0 {
+		if err := os.MkdirAll(dir, 0o755); err == nil {
+			if raw, err := json.Marshal(es); err == nil {
+				_ = writeAtomic(file, raw)
 			}
 		}
 	}
@@ -462,4 +463,25 @@ func init() {
 	effective efficient improve improved improves introduce introduces etc due key main given level`) {
 		stop[w] = true
 	}
+}
+
+// writeAtomic replaces path with raw through a temporary file of its own, so
+// two writers at once cannot interleave in one temporary.
+func writeAtomic(path string, raw []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(raw)
+	cerr := f.Close()
+	if werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(f.Name(), path)
+	}
+	if werr != nil {
+		os.Remove(f.Name())
+	}
+	return werr
 }

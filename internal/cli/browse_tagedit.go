@@ -99,7 +99,7 @@ func (te *tagEditor) add(t string) {
 func (b *browser) tagKey(in []byte) int {
 	te := b.tagEdit
 	sugg := b.suggestions(te)
-	if te.sel >= len(sugg) {
+	if te.sel < 0 || te.sel >= len(sugg) {
 		te.sel = max(0, len(sugg)-1)
 	}
 
@@ -110,7 +110,7 @@ func (b *browser) tagKey(in []byte) int {
 			case 'A':
 				te.sel = max(0, te.sel-1)
 			case 'B':
-				te.sel = min(len(sugg)-1, te.sel+1)
+				te.sel = max(0, min(len(sugg)-1, te.sel+1))
 			}
 			return 3
 		}
@@ -144,7 +144,7 @@ func (b *browser) tagKey(in []byte) int {
 		}
 		te.sel = 0
 	case 14: // ctrl-n
-		te.sel = min(len(sugg)-1, te.sel+1)
+		te.sel = max(0, min(len(sugg)-1, te.sel+1))
 	case 16: // ctrl-p
 		te.sel = max(0, te.sel-1)
 	case 21: // ctrl-u
@@ -169,7 +169,11 @@ func (b *browser) saveTags(te *tagEditor) {
 	for _, it := range te.its {
 		tags := te.chosen
 		if te.adding {
-			tags = append(append([]string{}, it.e.Tags...), te.chosen...)
+			current := it.e.Tags
+			if p, err := paper.LoadInfo(it.e.LibraryPath); err == nil {
+				current = p.Tags // the file wins over the index: it may be edited by hand
+			}
+			tags = append(append([]string{}, current...), te.chosen...)
 			tags = dedupeFold(tags)
 		}
 		if err := paper.SetTags(it.e.LibraryPath, tags); err != nil {
@@ -214,6 +218,11 @@ func (b *browser) drawTagEditor(c *canvas) {
 	te := b.tagEdit
 	sugg := b.suggestions(te)
 	const shown = 7
+	// A capture arriving while the editor is open can change the tags, and
+	// with them the suggestions under te.sel.
+	if te.sel < 0 || te.sel >= len(sugg) {
+		te.sel = max(0, len(sugg)-1)
+	}
 
 	w := min(72, c.w-4)
 	h := 10 + min(shown, max(1, len(sugg)))

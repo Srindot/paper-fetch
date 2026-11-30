@@ -69,7 +69,7 @@ func (b *browser) drawIncoming(c *canvas, r rect, list []pendingCapture) int {
 		}
 		y := r.y + n
 		limit := r.x + r.w - 1
-		age := now.Sub(pc.Started)
+		age := max(0, now.Sub(pc.Started)) // the clock may have stepped back
 
 		frame := int(age / (90 * time.Millisecond))
 		icon, iconSt := spinner[frame%len(spinner)], fgb(gold)

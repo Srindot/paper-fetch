@@ -173,6 +173,8 @@ func (s *Server) Serve(ln net.Listener) error {
 	srv := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       10 * time.Minute, // a 512 MB upload over loopback takes seconds
+		IdleTimeout:       2 * time.Minute,
 	}
 	return srv.Serve(ln)
 }
@@ -375,11 +377,21 @@ func targetID(dir string) string {
 	return "C" + dir
 }
 
-func targetDir(id string) string {
-	if id == "" || id == "L1" {
+// targetDir turns a popup destination back into a directory. Only the
+// destinations we offered are accepted: anything else could make us link files
+// into, and later remove them from, an arbitrary path. An unknown one saves to
+// the library alone.
+func (s *Server) targetDir(id string) string {
+	if id == "" || id == "L1" || !strings.HasPrefix(id, "C") || s.Targets == nil {
 		return ""
 	}
-	return strings.TrimPrefix(id, "C")
+	dir := strings.TrimPrefix(id, "C")
+	for _, t := range s.Targets() {
+		if t.ID == dir {
+			return dir
+		}
+	}
+	return ""
 }
 
 func boolToInt(b bool) int {
@@ -409,7 +421,7 @@ func (s *Server) saveItems(w http.ResponseWriter, r *http.Request) {
 
 	sess := s.sessions.open(req.SessionID)
 	if req.Target != "" {
-		sess.setTarget(targetDir(req.Target))
+		sess.setTarget(s.targetDir(req.Target))
 	}
 
 	for i, it := range req.Items {
@@ -514,7 +526,7 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 	previous, prevNote := sess.target, sess.note
 	prevTags := append([]string{}, sess.tags...)
 	sess.mu.Unlock()
-	sess.revise(targetDir(req.Target), req.Note, parseTags(req.Tags))
+	sess.revise(s.targetDir(req.Target), req.Note, parseTags(req.Tags))
 	if !s.revisePast(sess, previous, prevNote, prevTags) {
 		s.finish(sess)
 	}
@@ -550,7 +562,12 @@ func trimAll(in []string) []string {
 // finish files every capture in the session that has both a record and a
 // document, once nothing is left outstanding. The session stays open
 // afterwards for edits from the popup; see revisePast.
-func (s *Server) finish(sess *session) {
+func (s *Server) finish(sess *session) { s.file(sess, false) }
+
+// file files what has arrived. Unless partial, it waits while any document is
+// still outstanding; reap files partially when the wait has run out, so one
+// missing PDF does not cost the rest of a multi-paper save.
+func (s *Server) file(sess *session, partial bool) {
 	sess.filing.Lock()
 	defer sess.filing.Unlock()
 
@@ -558,7 +575,7 @@ func (s *Server) finish(sess *session) {
 	if len(ready) == 0 {
 		return
 	}
-	if len(sess.incomplete()) > 0 {
+	if !partial && len(sess.incomplete()) > 0 {
 		// Another document is still arriving; wait for it so that tags set
 		// afterwards apply to the whole save.
 		return
@@ -636,12 +653,19 @@ func (s *Server) revisePast(sess *session, previous, prevNote string, prevTags [
 func (s *Server) reap() {
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
-	for range t.C {
-		for _, sess := range s.sessions.expired(time.Now()) {
+	for now := range t.C {
+		s.reapAt(now)
+	}
+}
+
+func (s *Server) reapAt(now time.Time) {
+	{
+		for _, sess := range s.sessions.expired(now) {
 			sess.mu.Lock()
 			done := sess.done
 			sess.mu.Unlock()
 			if !done {
+				s.file(sess, true)
 				for key, p := range sess.pendingKeys() {
 					s.emit(Event{Kind: EventRejected, Key: key, Title: p.Title,
 						Detail: "no document arrived — nothing was saved",
@@ -658,10 +682,14 @@ func (s *Server) stage(body io.Reader) (string, int64, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	n, err := io.Copy(f, io.LimitReader(body, maxAttachment))
+	n, err := io.Copy(f, io.LimitReader(body, maxAttachment+1))
 	cerr := f.Close()
 	if err == nil {
 		err = cerr
+	}
+	if err == nil && n > maxAttachment {
+		// Filing the first 512 MB would look like success; it is not.
+		err = fmt.Errorf("document larger than %d MB", maxAttachment>>20)
 	}
 	if err != nil {
 		os.Remove(f.Name())

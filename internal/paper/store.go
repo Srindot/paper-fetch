@@ -35,8 +35,17 @@ func LoadInfo(dir string) (*Paper, error) {
 		return nil, err
 	}
 	var p Paper
-	if err := yaml.Unmarshal(b, &p); err != nil {
-		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, InfoFile), err)
+	perr := yaml.Unmarshal(b, &p)
+	if perr != nil || len(bytes.TrimSpace(b)) == 0 {
+		if prev, ok := recoverInfo(dir); ok {
+			p = Paper{}
+			perr = yaml.Unmarshal(prev, &p)
+		} else if perr == nil {
+			perr = fmt.Errorf("empty record")
+		}
+	}
+	if perr != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, InfoFile), perr)
 	}
 	return &p, nil
 }
@@ -133,11 +142,29 @@ func UpdateInfo(dir string, edit func(m *yaml.Node) error) error {
 		return fmt.Errorf("refusing to write an unreadable record: %w", err)
 	}
 
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	// Writing in place leaves a moment where the file is truncated. Keep the
+	// old text beside it until the new text is safely down, so a full disk or
+	// a crash in that moment costs nothing: LoadInfo restores from it.
+	prev := filepath.Join(dir, infoBackup)
+	if err := writeSynced(prev, raw, os.O_WRONLY|os.O_CREATE|os.O_TRUNC); err != nil {
+		return fmt.Errorf("keeping a copy of %s: %w", path, err)
+	}
+	if err := writeSynced(path, buf.Bytes(), os.O_WRONLY|os.O_TRUNC); err != nil {
+		_ = writeSynced(path, raw, os.O_WRONLY|os.O_TRUNC)
+		return err
+	}
+	return os.Remove(prev)
+}
+
+// infoBackup holds the previous info.yaml while it is being rewritten.
+const infoBackup = ".info.yaml.prev"
+
+func writeSynced(path string, b []byte, flag int) error {
+	f, err := os.OpenFile(path, flag, 0o644)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(buf.Bytes()); err != nil {
+	if _, err := f.Write(b); err != nil {
 		f.Close()
 		return err
 	}
@@ -146,6 +173,25 @@ func UpdateInfo(dir string, edit func(m *yaml.Node) error) error {
 		return err
 	}
 	return f.Close()
+}
+
+// recoverInfo puts back the copy UpdateInfo kept, when a rewrite was cut
+// short and left info.yaml empty or broken. It writes in place so that the
+// project hardlinks see the repair too.
+func recoverInfo(dir string) ([]byte, bool) {
+	prev, err := os.ReadFile(filepath.Join(dir, infoBackup))
+	if err != nil {
+		return nil, false
+	}
+	var p Paper
+	if yaml.Unmarshal(prev, &p) != nil {
+		return nil, false
+	}
+	if writeSynced(filepath.Join(dir, InfoFile), prev, os.O_WRONLY|os.O_TRUNC) != nil {
+		return nil, false
+	}
+	os.Remove(filepath.Join(dir, infoBackup))
+	return prev, true
 }
 
 // SetTags replaces a record's tags, leaving every other line as it was.

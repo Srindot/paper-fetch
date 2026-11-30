@@ -80,11 +80,7 @@ func Save(dir string, s *Set) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, "."+File+".tmp")
-	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, File))
+	return writeAtomic(filepath.Join(dir, File), raw)
 }
 
 // Fetch looks a paper up and returns both of its lists.
@@ -309,10 +305,7 @@ func List(id string, d Direction, cacheDir string) ([]Work, error) {
 	if file != "" {
 		if err := os.MkdirAll(cacheDir, 0o755); err == nil {
 			if raw, err := json.Marshal(out); err == nil {
-				tmp := file + ".tmp"
-				if os.WriteFile(tmp, raw, 0o644) == nil {
-					_ = os.Rename(tmp, file)
-				}
+				_ = writeAtomic(file, raw)
 			}
 		}
 	}
@@ -329,4 +322,25 @@ func (w Work) Link() string {
 		return "https://openalex.org/" + w.ID
 	}
 	return ""
+}
+
+// writeAtomic replaces path with raw through a temporary file of its own, so
+// two writers at once cannot interleave in one temporary.
+func writeAtomic(path string, raw []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(raw)
+	cerr := f.Close()
+	if werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(f.Name(), path)
+	}
+	if werr != nil {
+		os.Remove(f.Name())
+	}
+	return werr
 }
