@@ -116,7 +116,7 @@ func cmdExport(args []string) error {
 		}
 	}
 	fmt.Print(b.String())
-	fmt.Fprintf(os.Stderr, "%s\n", dim(fmt.Sprintf("%d entries", n)))
+	fmt.Fprintf(os.Stderr, "%s\n", dim(plural(n, "entry")))
 	return nil
 }
 
@@ -216,7 +216,7 @@ func cmdContents(args []string) error {
 	case 1:
 		fmt.Printf("%s %s %s\n", ok(gCheck()), secondary("1 entry added to"), path(file))
 	default:
-		fmt.Printf("%s %s %s\n", ok(gCheck()), secondary(fmt.Sprintf("%d entries added to", n)), path(file))
+		fmt.Printf("%s %s %s\n", ok(gCheck()), secondary(plural(n, "entry")+" added to"), path(file))
 	}
 	return nil
 }

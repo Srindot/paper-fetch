@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1204" height="628" viewBox="0 0 1204 628">
+<rect width="100%" height="100%" rx="10" fill="#191724"/>
+<circle cx="20" cy="15" r="6" fill="#eb6f92"/><circle cx="40" cy="15" r="6" fill="#f6c177"/><circle cx="60" cy="15" r="6" fill="#31748f"/>
+<g font-family="JetBrains Mono,Fira Code,DejaVu Sans Mono,Menlo,monospace" font-size="14" xml:space="preserve">
+<text x="22.4" y="57.7" fill="#ebbcba" textLength="16.8">&amp; </text>
+<text x="39.2" y="57.7" fill="#ebbcba" textLength="84.0" font-weight="bold">fetchpaper</text>
+<text x="123.2" y="57.7" fill="#6e6a86" textLength="42.0">  ›  </text>
+<text x="165.2" y="57.7" fill="#9ccfd8" textLength="58.8" font-weight="bold">library</text>
+<rect x="509.6" y="44.0" width="117.6" height="19" fill="#403d52"/>
+<text x="509.6" y="57.7" fill="#9ccfd8" textLength="117.6" font-weight="bold"> gl library 5 </text>
+<text x="652.4" y="57.7" fill="#6e6a86" textLength="126.0"> gp projects 1 </text>
+<text x="803.6" y="57.7" fill="#6e6a86" textLength="92.4"> gt tags 4 </text>
+<text x="921.2" y="57.7" fill="#6e6a86" textLength="109.2"> gd digest 0 </text>
+<text x="1055.6" y="57.7" fill="#6e6a86" textLength="109.2"> gs search 0 </text>
+<rect x="30.8" y="63.0" width="8.4" height="19" fill="#403d52"/>
+<text x="30.8" y="76.7" fill="#9ccfd8" textLength="8.4">&gt;</text>
+<rect x="39.2" y="63.0" width="67.2" height="19" fill="#403d52"/>
+<text x="39.2" y="76.7" fill="#e0def4" textLength="67.2" font-weight="bold"> library</text>
+<rect x="106.4" y="63.0" width="25.2" height="19" fill="#403d52"/>
+<rect x="131.6" y="63.0" width="8.4" height="19" fill="#403d52"/>
+<text x="131.6" y="76.7" fill="#908caa" textLength="8.4">5</text>
+<rect x="140.0" y="63.0" width="8.4" height="19" fill="#403d52"/>
+<text x="165.2" y="76.7" fill="#26233a" textLength="8.4">│</text>
+<rect x="190.4" y="63.0" width="487.2" height="19" fill="#ebbcba"/>
+<text x="190.4" y="76.7" fill="#191724" textLength="487.2" font-weight="bold">- DiSCo-SLAM: Distributed Scan Context-Enabled Multi-Robo…</text>
+<rect x="677.6" y="63.0" width="16.8" height="19" fill="#ebbcba"/>
+<rect x="694.4" y="63.0" width="33.6" height="19" fill="#ebbcba"/>
+<text x="694.4" y="76.7" fill="#191724" textLength="33.6">test</text>
+<rect x="728.0" y="63.0" width="8.4" height="19" fill="#ebbcba"/>
+<text x="753.2" y="76.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="76.7" fill="#e0def4" textLength="369.6" font-weight="bold">DiSCo-SLAM: Distributed Scan Context-Enabled</text>
+<text x="30.8" y="95.7" fill="#f6c177" textLength="8.4">&gt;</text>
+<text x="39.2" y="95.7" fill="#908caa" textLength="75.6"> projects</text>
+<text x="131.6" y="95.7" fill="#6e6a86" textLength="8.4">1</text>
+<text x="165.2" y="95.7" fill="#26233a" textLength="8.4">│</text>
+<text x="190.4" y="95.7" fill="#eb6f92" textLength="8.4">-</text>
+<text x="198.8" y="95.7" fill="#e0def4" textLength="344.4"> A Robust Controller Design Methodology …</text>
+<text x="560.0" y="95.7" fill="#31748f" textLength="168.0">test_fetchpaper test</text>
+<text x="753.2" y="95.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="95.7" fill="#e0def4" textLength="310.8" font-weight="bold">Multi-Robot LiDAR SLAM With Two-Stage</text>
+<text x="30.8" y="114.7" fill="#c4a7e7" textLength="8.4">#</text>
+<text x="39.2" y="114.7" fill="#908caa" textLength="42.0"> tags</text>
+<text x="131.6" y="114.7" fill="#6e6a86" textLength="8.4">4</text>
+<text x="165.2" y="114.7" fill="#26233a" textLength="8.4">│</text>
+<text x="190.4" y="114.7" fill="#f6c177" textLength="8.4">-</text>
+<text x="198.8" y="114.7" fill="#e0def4" textLength="344.4"> Nonlinear Model Predictive Control for …</text>
+<text x="560.0" y="114.7" fill="#31748f" textLength="168.0">test_fetchpaper test</text>
+<text x="753.2" y="114.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="114.7" fill="#e0def4" textLength="260.4" font-weight="bold">Global-Local Graph Optimization</text>
+<text x="30.8" y="133.7" fill="#eb6f92" textLength="8.4">*</text>
+<text x="39.2" y="133.7" fill="#908caa" textLength="58.8"> digest</text>
+<text x="131.6" y="133.7" fill="#6e6a86" textLength="8.4">0</text>
+<text x="165.2" y="133.7" fill="#26233a" textLength="8.4">│</text>
+<text x="190.4" y="133.7" fill="#eb6f92" textLength="8.4">-</text>
+<text x="198.8" y="133.7" fill="#e0def4" textLength="109.2"> World Models</text>
+<text x="694.4" y="133.7" fill="#31748f" textLength="33.6">test</text>
+<text x="753.2" y="133.7" fill="#26233a" textLength="8.4">│</text>
+<text x="30.8" y="152.7" fill="#ebbcba" textLength="8.4">/</text>
+<text x="39.2" y="152.7" fill="#908caa" textLength="58.8"> search</text>
+<text x="131.6" y="152.7" fill="#6e6a86" textLength="8.4">0</text>
+<text x="165.2" y="152.7" fill="#26233a" textLength="8.4">│</text>
+<text x="190.4" y="152.7" fill="#eb6f92" textLength="8.4">-</text>
+<text x="198.8" y="152.7" fill="#e0def4" textLength="327.6"> Introduction to Reinforcement Learning</text>
+<text x="694.4" y="152.7" fill="#31748f" textLength="33.6">test</text>
+<text x="753.2" y="152.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="152.7" fill="#c4a7e7" textLength="8.4">@</text>
+<text x="795.2" y="152.7" fill="#908caa" textLength="344.4">Yewei Huang, Tixiao Shan, Fanfei Chen and</text>
+<text x="165.2" y="171.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="171.7" fill="#26233a" textLength="8.4">│</text>
+<text x="795.2" y="171.7" fill="#908caa" textLength="117.6">Brendan Englot</text>
+<text x="165.2" y="190.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="190.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="190.7" fill="#f6c177" textLength="8.4">#</text>
+<text x="795.2" y="190.7" fill="#f6c177" textLength="33.6">2022</text>
+<text x="854.0" y="190.7" fill="#31748f" textLength="8.4">~</text>
+<text x="879.2" y="190.7" fill="#31748f" textLength="117.6">journalArticle</text>
+<text x="165.2" y="209.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="209.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="209.7" fill="#31748f" textLength="8.4">&amp;</text>
+<text x="795.2" y="209.7" fill="#908caa" textLength="302.4">IEEE Robotics and Automation Letters</text>
+<text x="165.2" y="228.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="228.7" fill="#26233a" textLength="8.4">│</text>
+<text x="795.2" y="228.7" fill="#6e6a86" textLength="210.0">vol. 7(2) · pp. 1150-1157</text>
+<text x="165.2" y="247.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="247.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="247.7" fill="#9ccfd8" textLength="8.4">:</text>
+<text x="795.2" y="247.7" fill="#9ccfd8" textLength="235.2">doi:10.1109/LRA.2021.3138156</text>
+<text x="165.2" y="266.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="266.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="266.7" fill="#ebbcba" textLength="8.4">&#34;</text>
+<text x="795.2" y="266.7" fill="#ebbcba" textLength="151.2">huang2022discoslam</text>
+<text x="165.2" y="285.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="285.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="285.7" fill="#eb6f92" textLength="8.4">-</text>
+<text x="795.2" y="285.7" fill="#6e6a86" textLength="50.4">2.6 MB</text>
+<text x="165.2" y="304.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="304.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="304.7" fill="#6e6a86" textLength="8.4">+</text>
+<text x="795.2" y="304.7" fill="#6e6a86" textLength="142.8">added 29 Nov 2026</text>
+<text x="165.2" y="323.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="323.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="323.7" fill="#c4a7e7" textLength="8.4">#</text>
+<rect x="803.6" y="310.0" width="42.0" height="19" fill="#26233a"/>
+<text x="803.6" y="323.7" fill="#f6c177" textLength="42.0">#SLAM</text>
+<rect x="870.8" y="310.0" width="75.6" height="19" fill="#26233a"/>
+<text x="870.8" y="323.7" fill="#eb6f92" textLength="75.6">#Robotics</text>
+<rect x="971.6" y="310.0" width="58.8" height="19" fill="#26233a"/>
+<text x="971.6" y="323.7" fill="#9ccfd8" textLength="58.8">#Vision</text>
+<text x="165.2" y="342.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="342.7" fill="#26233a" textLength="8.4">│</text>
+<rect x="803.6" y="329.0" width="134.4" height="19" fill="#26233a"/>
+<text x="803.6" y="342.7" fill="#ebbcba" textLength="134.4">#Motion Planning</text>
+<text x="165.2" y="361.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="361.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="361.7" fill="#6e6a86" textLength="8.4">&amp;</text>
+<text x="795.2" y="361.7" fill="#6e6a86" textLength="336.0" font-style="italic">Robots · Robot kinematics · Simultaneous</text>
+<text x="165.2" y="380.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="380.7" fill="#26233a" textLength="8.4">│</text>
+<text x="795.2" y="380.7" fill="#6e6a86" textLength="352.8" font-style="italic">localization and mapping · Laser radar · …</text>
+<text x="165.2" y="399.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="399.7" fill="#26233a" textLength="8.4">│</text>
+<text x="165.2" y="418.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="418.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="418.7" fill="#6e6a86" textLength="67.2" font-weight="bold">ABSTRACT</text>
+<text x="845.6" y="418.7" fill="#26233a" textLength="336.0">────────────────────────────────────────</text>
+<text x="165.2" y="437.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="437.7" fill="#26233a" textLength="8.4">│</text>
+<text x="165.2" y="456.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="456.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="456.7" fill="#908caa" textLength="268.8">We propose a novel framework for</text>
+<text x="165.2" y="475.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="475.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="475.7" fill="#908caa" textLength="378.0">distributed,multi-robot SLAM intended for use</text>
+<text x="165.2" y="494.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="494.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="494.7" fill="#908caa" textLength="369.6">with 3D LiDAR observations. The framework, …</text>
+<text x="165.2" y="513.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="513.7" fill="#26233a" textLength="8.4">│</text>
+<text x="165.2" y="532.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="532.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="532.7" fill="#6e6a86" textLength="67.2" font-weight="bold">FILED IN</text>
+<text x="845.6" y="532.7" fill="#26233a" textLength="336.0">────────────────────────────────────────</text>
+<text x="165.2" y="551.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="551.7" fill="#26233a" textLength="8.4">│</text>
+<text x="165.2" y="570.7" fill="#26233a" textLength="8.4">│</text>
+<text x="753.2" y="570.7" fill="#26233a" textLength="8.4">│</text>
+<text x="770.0" y="570.7" fill="#f6c177" textLength="50.4">+ test</text>
+<text x="22.4" y="589.7" fill="#f6c177" textLength="8.4" font-weight="bold">o</text>
+<text x="39.2" y="589.7" fill="#908caa" textLength="117.6">open in Okular</text>
+<text x="182.0" y="589.7" fill="#f6c177" textLength="8.4" font-weight="bold">l</text>
+<text x="198.8" y="589.7" fill="#908caa" textLength="58.8">details</text>
+<text x="282.8" y="589.7" fill="#f6c177" textLength="8.4" font-weight="bold">y</text>
+<text x="299.6" y="589.7" fill="#908caa" textLength="42.0">copy…</text>
+<text x="366.8" y="589.7" fill="#f6c177" textLength="8.4" font-weight="bold">t</text>
+<text x="383.6" y="589.7" fill="#908caa" textLength="33.6">tags</text>
+<text x="442.4" y="589.7" fill="#f6c177" textLength="8.4" font-weight="bold">c</text>
+<text x="459.2" y="589.7" fill="#908caa" textLength="109.2">citation tree</text>
+<text x="593.6" y="589.7" fill="#f6c177" textLength="8.4" font-weight="bold">w</text>
+<text x="610.4" y="589.7" fill="#908caa" textLength="126.0">authors&#39; papers</text>
+<text x="761.6" y="589.7" fill="#f6c177" textLength="8.4" font-weight="bold">S</text>
+<text x="778.4" y="589.7" fill="#908caa" textLength="142.8">search everything</text>
+<text x="946.4" y="589.7" fill="#f6c177" textLength="8.4" font-weight="bold">?</text>
+<text x="963.2" y="589.7" fill="#908caa" textLength="67.2">all keys</text>
+<rect x="30.8" y="595.0" width="75.6" height="19" fill="#9ccfd8"/>
+<text x="30.8" y="608.7" fill="#191724" textLength="75.6" font-weight="bold"> LIBRARY </text>
+<rect x="106.4" y="595.0" width="8.4" height="19" fill="#403d52"/>
+<rect x="114.8" y="595.0" width="84.0" height="19" fill="#403d52"/>
+<text x="114.8" y="608.7" fill="#e0def4" textLength="84.0"> 5 papers </text>
+<text x="232.4" y="608.7" fill="#6e6a86" textLength="470.4">Yewei Huang, Tixiao Shan, Fanfei Chen and Brendan Englot</text>
+<text x="954.8" y="608.7" fill="#6e6a86" textLength="168.0">^ newest   ? help   </text>
+<rect x="1131.2" y="595.0" width="42.0" height="19" fill="#9ccfd8"/>
+<text x="1131.2" y="608.7" fill="#191724" textLength="42.0" font-weight="bold"> 1/5 </text>
+</g>
+</svg>
