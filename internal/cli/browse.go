@@ -588,7 +588,7 @@ func (b *browser) rowCount() int {
 	case paneTags:
 		return len(b.tags)
 	case paneDigest:
-		return len(b.digestItems())
+		return len(b.digestRows())
 	}
 	return len(b.shown)
 }

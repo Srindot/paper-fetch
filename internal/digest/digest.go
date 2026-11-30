@@ -53,6 +53,7 @@ type Ranked struct {
 	Score  float64  // relative: 1 is the best of the day
 	Why    []string // the profile words and phrases it matched, strongest first
 	Author string   // an author you have saved, if any
+	Topic  string   // "#tag" (or "#a · #b"), or "like: <title>" of yours; "" for none
 }
 
 // Doc is one paper of yours, as the profile sees it.
@@ -282,7 +283,34 @@ func cacheName(categories []string) string {
 type Profile struct {
 	terms   map[string]float64
 	authors map[string][]person // surname -> the people of that name you have saved
+	topics  map[string]*topic   // tag -> the vocabulary of the papers carrying it
+	phrases map[string]bool     // your tags as phrases, common words and all
 }
+
+// LikePrefix starts the topic of an untagged paper of yours.
+const LikePrefix = "like: "
+
+func dedupeTags(ts []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range ts {
+		if !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// topic is the profile of one tag (or tags that go together, or one untagged
+// paper): only the papers it covers.
+type topic struct {
+	terms map[string]float64
+	docs  int
+}
+
+// tagWords lets a tag written world-models match the words world models.
+var tagWords = strings.NewReplacer("-", " ", "_", " ", "/", " ")
 
 type person struct {
 	given string // lowercase first name, or just its initial
@@ -292,21 +320,64 @@ type person struct {
 // NewProfile builds the vocabulary: your tags weigh most, then the
 // publishers' keywords, then titles, then abstracts.
 func NewProfile(docs []Doc) *Profile {
-	p := &Profile{terms: map[string]float64{}, authors: map[string][]person{}}
-	add := func(text string, w float64) {
+	p := &Profile{terms: map[string]float64{}, authors: map[string][]person{}, topics: map[string]*topic{},
+		phrases: map[string]bool{}}
+	add := func(into map[string]float64, text string, w float64) {
 		for _, t := range terms(text) {
-			p.terms[t] += w
+			into[t] += w
 		}
 	}
-	for _, d := range docs {
+	addDoc := func(into map[string]float64, d Doc) {
 		for _, t := range d.Tags {
-			add(t, 4)
+			add(into, tagWords.Replace(t), 4)
+			// A tag is yours, so it counts even when it is made of words
+			// too common to weigh on their own ("world models").
+			if ph := tagPhrase(t); ph != "" {
+				into[ph] += 4
+				p.phrases[ph] = true
+			}
 		}
 		for _, k := range d.Keywords {
-			add(k, 2)
+			add(into, k, 2)
 		}
-		add(d.Title, 2)
-		add(d.Abstract, 0.5)
+		add(into, d.Title, 2)
+		add(into, d.Abstract, 0.5)
+	}
+	// Topics. Tags that always travel together (every paper with one has the
+	// others) describe the same papers, so they make one topic rather than
+	// several that would tie. A paper with no tags is a topic of its own:
+	// "like World Models" organises the day before you have tagged anything.
+	tagDocs := map[string][]int{}
+	for i, d := range docs {
+		for _, t := range dedupeTags(d.Tags) {
+			tagDocs[t] = append(tagDocs[t], i)
+		}
+	}
+	bySet := map[string][]string{}
+	for t, ids := range tagDocs {
+		sig := fmt.Sprint(ids)
+		bySet[sig] = append(bySet[sig], t)
+	}
+	for _, tags := range bySet {
+		sort.Slice(tags, func(i, j int) bool { return strings.ToLower(tags[i]) < strings.ToLower(tags[j]) })
+		key := "#" + strings.Join(tags, " · #")
+		tp := &topic{terms: map[string]float64{}}
+		for _, i := range tagDocs[tags[0]] {
+			addDoc(tp.terms, docs[i])
+			tp.docs++
+		}
+		p.topics[key] = tp
+	}
+	for _, d := range docs {
+		if len(d.Tags) == 0 && d.Title != "" {
+			tp := &topic{terms: map[string]float64{}, docs: 1}
+			addDoc(tp.terms, d)
+			p.topics[LikePrefix+d.Title] = tp
+		}
+	}
+
+	for _, d := range docs {
+		addDoc(p.terms, d)
 		for _, a := range d.Authors {
 			if given, surname := splitName(a); surname != "" {
 				p.authors[surname] = append(p.authors[surname], person{given, a})
@@ -328,6 +399,9 @@ func (p *Profile) Rank(es []Entry) []Ranked {
 	for i, e := range es {
 		ts := append(terms(e.Title), terms(e.Title)...) // the title counts twice
 		ts = append(ts, terms(e.Abstract)...)
+		inTitle := p.tagMatches(e.Title, ts)
+		ts = append(ts, p.tagMatches(e.Abstract, ts)...)
+		ts = append(append(ts, inTitle...), inTitle...)
 		docTerms[i] = ts
 		seen := map[string]bool{}
 		for _, t := range ts {
@@ -339,23 +413,28 @@ func (p *Profile) Rank(es []Entry) []Ranked {
 	}
 	n := float64(len(es))
 
-	out := make([]Ranked, len(es))
-	best := 0.0
-	for i, e := range es {
+	// measure scores one preprint against a vocabulary.
+	measure := func(vocab map[string]float64, ts []string) (float64, map[string]float64) {
 		contrib := map[string]float64{}
-		for _, t := range docTerms[i] {
-			w, ok := p.terms[t]
+		for _, t := range ts {
+			w, ok := vocab[t]
 			if !ok {
 				continue
 			}
 			idf := math.Log(1 + n/float64(1+df[t]))
 			contrib[t] += math.Log1p(w) * idf
 		}
-		score := 0.0
+		s := 0.0
 		for _, v := range contrib {
-			score += v
+			s += v
 		}
-		score /= math.Sqrt(float64(len(docTerms[i]) + 20))
+		return s / math.Sqrt(float64(len(ts)+20)), contrib
+	}
+
+	out := make([]Ranked, len(es))
+	best := 0.0
+	for i, e := range es {
+		score, contrib := measure(p.terms, docTerms[i])
 
 		r := Ranked{Entry: e}
 		for _, a := range e.Authors {
@@ -368,6 +447,17 @@ func (p *Profile) Rank(es []Entry) []Ranked {
 		}
 		r.Score = score
 		r.Why = topTerms(contrib, 4)
+
+		// The topic: the tag whose papers it resembles most. A tag with many
+		// papers has a larger vocabulary, so its score is evened out by size.
+		bestTopic := 0.0
+		for tag, tp := range p.topics {
+			s, _ := measure(tp.terms, docTerms[i])
+			s /= math.Sqrt(float64(tp.docs))
+			if s > bestTopic || (s == bestTopic && s > 0 && tag < r.Topic) {
+				bestTopic, r.Topic = s, tag
+			}
+		}
 		out[i] = r
 		best = math.Max(best, score)
 	}
@@ -542,4 +632,151 @@ func writeAtomic(path string, raw []byte) error {
 		os.Remove(f.Name())
 	}
 	return werr
+}
+
+// Section is one topic of the digest, best first within it.
+type Section struct {
+	Topic string // "" for the papers that match none of your tags
+	Items []Ranked
+}
+
+// Sections groups ranked preprints by topic, ordering the sections by their
+// best paper, with the unfiled ones last.
+func Sections(rs []Ranked) []Section {
+	idx := map[string]int{}
+	var out []Section
+	for _, r := range rs {
+		i, ok := idx[r.Topic]
+		if !ok {
+			i = len(out)
+			idx[r.Topic] = i
+			out = append(out, Section{Topic: r.Topic})
+		}
+		out[i].Items = append(out[i].Items, r)
+	}
+	// A "like" section of one paper is no organisation: those join the rest.
+	merged := out[:0]
+	var loose []Ranked
+	for _, sec := range out {
+		if strings.HasPrefix(sec.Topic, LikePrefix) && len(sec.Items) < 2 {
+			loose = append(loose, sec.Items...)
+			continue
+		}
+		merged = append(merged, sec)
+	}
+	out = merged
+	if len(loose) > 0 {
+		found := false
+		for i := range out {
+			if out[i].Topic == "" {
+				out[i].Items = append(out[i].Items, loose...)
+				found = true
+			}
+		}
+		if !found {
+			out = append(out, Section{Items: loose})
+		}
+	}
+	for i := range out {
+		sort.SliceStable(out[i].Items, func(a, b int) bool { return out[i].Items[a].Score > out[i].Items[b].Score })
+	}
+	sort.SliceStable(out, func(a, b int) bool {
+		if (out[a].Topic == "") != (out[b].Topic == "") {
+			return out[b].Topic == ""
+		}
+		return out[a].Items[0].Score > out[b].Items[0].Score
+	})
+	return out
+}
+
+// Seen remembers the day each preprint was first shown to you, so tomorrow's
+// digest, whose two-day window overlaps today's, can leave them out.
+type Seen map[string]string // arXiv id -> 2006-01-02
+
+const seenFile = "seen.json"
+
+// seenKeep is how long a sighting is remembered: well past the window.
+const seenKeep = 14 * 24 * time.Hour
+
+// LoadSeen reads what has been shown before.
+func LoadSeen(dir string) Seen {
+	s := Seen{}
+	if raw, err := os.ReadFile(filepath.Join(dir, seenFile)); err == nil {
+		_ = json.Unmarshal(raw, &s)
+	}
+	return s
+}
+
+// Before reports whether a preprint was shown on an earlier day than today.
+func (s Seen) Before(id, today string) bool {
+	d, ok := s[id]
+	return ok && d < today
+}
+
+// Mark records the preprints shown today, keeping the day each was first
+// shown, and forgets sightings older than two weeks.
+func (s Seen) Mark(dir string, ids []string, now time.Time) error {
+	today := now.Format("2006-01-02")
+	changed := false
+	for _, id := range ids {
+		if _, ok := s[id]; !ok {
+			s[id] = today
+			changed = true
+		}
+	}
+	old := now.Add(-seenKeep).Format("2006-01-02")
+	for id, d := range s {
+		if d < old {
+			delete(s, id)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(dir, seenFile), raw)
+}
+
+// words splits text into lowercase stemmed words, keeping the common ones.
+func words(text string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		out = append(out, stem(w))
+	}
+	return out
+}
+
+// tagPhrase is a tag as the words a title would spell it in.
+func tagPhrase(tag string) string { return strings.Join(words(tagWords.Replace(tag)), " ") }
+
+// tagMatches finds your tags, as phrases of up to three words, in text,
+// leaving out any that ordinary terms already counted.
+func (p *Profile) tagMatches(text string, have []string) []string {
+	if len(p.phrases) == 0 {
+		return nil
+	}
+	counted := map[string]bool{}
+	for _, t := range have {
+		counted[t] = true
+	}
+	ws := words(text)
+	var out []string
+	for n := 1; n <= 3; n++ {
+		for i := 0; i+n <= len(ws); i++ {
+			ph := strings.Join(ws[i:i+n], " ")
+			if p.phrases[ph] && !counted[ph] {
+				out = append(out, ph)
+			}
+		}
+	}
+	return out
 }

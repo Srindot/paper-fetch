@@ -60,9 +60,28 @@ func (b *browser) hints() []hint {
 		return []hint{k("j k", "move"), k("l", "papers with this tag", 'l'), k("h", "back", 'h'),
 			k("gl gp", "library · projects"), k("?", "all keys", '?')}
 	case paneDigest:
+		only := k("f", "only this topic", 'f')
+		seen := k("a", "include seen", 'a')
+		b.mu.RLock()
+		if dv := b.digest; dv != nil {
+			if dv.filter != "" {
+				only = k("f", "every topic", 'f')
+			}
+			if dv.all {
+				seen = k("a", "only new", 'a')
+			}
+		}
+		b.mu.RUnlock()
+		if row := b.currentDigestRow(); row != nil && row.head {
+			fold := k("l", "unfold", 'l')
+			if row.open {
+				fold = k("l", "fold", 'l')
+			}
+			return []hint{k("j k", "move"), fold, only, seen, k("R", "fetch again", 'R'), k("h", "back", 'h'), k("?", "all keys", '?')}
+		}
 		return []hint{k("j k", "move"), k("⏎", "open on arXiv · save it there", 13), k("y", "copy title — authors", 'y'),
-			k("u", "copy link", 'u'), k("P", "open PDF", 'P'), k("s", "Google Scholar", 's'),
-			k("R", "fetch again", 'R'), k("h", "back", 'h'), k("?", "all keys", '?')}
+			k("u", "copy link", 'u'), only, seen, k("P", "open PDF", 'P'), k("s", "Google Scholar", 's'),
+			k("R", "fetch again", 'R'), k("h", "heading", 'h'), k("?", "all keys", '?')}
 	}
 
 	// A list of papers.

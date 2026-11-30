@@ -187,3 +187,95 @@ func TestFetchPagesUntilTheWindowIsCovered(t *testing.T) {
 		t.Errorf("pages asked = %v, want two", starts)
 	}
 }
+
+func TestEachPreprintGoesUnderTheTagItResemblesMost(t *testing.T) {
+	p := NewProfile([]Doc{
+		{Title: "Nonlinear Model Predictive Control for Robotic Manipulators", Tags: []string{"mpc"}},
+		{Title: "DiSCo-SLAM: Distributed Scan Context Loop Closure", Tags: []string{"slam"},
+			Keywords: []string{"lidar odometry"}},
+		{Title: "World Models", Tags: []string{"world-models"}},
+	})
+	got := p.Rank([]Entry{
+		{ID: "a", Title: "Tube-based model predictive control for manipulators"},
+		{ID: "b", Title: "LiDAR odometry with scan context loop closure"},
+		{ID: "c", Title: "Learning world models from video"},
+		{ID: "d", Title: "A recipe for sourdough bread"},
+	})
+	topic := map[string]string{}
+	for _, r := range got {
+		topic[r.ID] = r.Topic
+	}
+	want := map[string]string{"a": "#mpc", "b": "#slam", "c": "#world-models", "d": ""}
+	for id, w := range want {
+		if topic[id] != w {
+			t.Errorf("%s went under %q, want %q", id, topic[id], w)
+		}
+	}
+}
+
+func TestSectionsAreOrderedByTheirBestPaperWithTheUnfiledLast(t *testing.T) {
+	secs := Sections([]Ranked{
+		{Entry: Entry{ID: "1"}, Score: 1.0},
+		{Entry: Entry{ID: "2"}, Score: 0.9, Topic: "slam"},
+		{Entry: Entry{ID: "3"}, Score: 0.5, Topic: "mpc"},
+		{Entry: Entry{ID: "4"}, Score: 0.95, Topic: "mpc"},
+	})
+	var order []string
+	for _, s := range secs {
+		order = append(order, s.Topic+":"+s.Items[0].ID)
+	}
+	if got := strings.Join(order, " "); got != "mpc:4 slam:2 :1" {
+		t.Errorf("sections = %s", got)
+	}
+}
+
+func TestSeenRemembersTheFirstDayAndForgetsOldOnes(t *testing.T) {
+	dir := t.TempDir()
+	day := func(s string) time.Time { d, _ := time.Parse("2006-01-02", s); return d }
+	s := LoadSeen(dir)
+	s["ancient"] = "2026-10-01"
+	if err := s.Mark(dir, []string{"a"}, day("2026-11-29")); err != nil {
+		t.Fatal(err)
+	}
+	s = LoadSeen(dir)
+	s.Mark(dir, []string{"a", "b"}, day("2026-11-30"))
+	s = LoadSeen(dir)
+	if s["a"] != "2026-11-29" || s["b"] != "2026-11-30" {
+		t.Errorf("seen = %v", s)
+	}
+	if _, ok := s["ancient"]; ok {
+		t.Error("a sighting older than two weeks was kept")
+	}
+	if !s.Before("a", "2026-11-30") || s.Before("b", "2026-11-30") {
+		t.Error("only a paper first shown on an earlier day counts as seen before")
+	}
+}
+
+func TestTagsThatGoTogetherMakeOneTopicAndUntaggedPapersTheirOwn(t *testing.T) {
+	p := NewProfile([]Doc{
+		{Title: "DiSCo-SLAM: Distributed Scan Context Loop Closure", Tags: []string{"SLAM", "Robotics"}},
+		{Title: "Nonlinear Model Predictive Control for Robotic Manipulators"},
+	})
+	got := p.Rank([]Entry{
+		{ID: "a", Title: "Scan context loop closure for distributed SLAM"},
+		{ID: "b", Title: "Predictive control of nonlinear manipulators"},
+		{ID: "c", Title: "Nonlinear predictive control with manipulator constraints"},
+	})
+	topic := map[string]string{}
+	for _, r := range got {
+		topic[r.ID] = r.Topic
+	}
+	if topic["a"] != "#Robotics · #SLAM" {
+		t.Errorf("a: %q, want the two tags as one topic", topic["a"])
+	}
+	like := LikePrefix + "Nonlinear Model Predictive Control for Robotic Manipulators"
+	if topic["b"] != like || topic["c"] != like {
+		t.Errorf("b, c: %q %q, want %q", topic["b"], topic["c"], like)
+	}
+
+	// A "like" section needs two papers to stand on its own.
+	secs := Sections([]Ranked{{Entry: Entry{ID: "x"}, Score: 1, Topic: LikePrefix + "World Models"}})
+	if len(secs) != 1 || secs[0].Topic != "" {
+		t.Errorf("a one-paper like section should join the rest: %+v", secs)
+	}
+}

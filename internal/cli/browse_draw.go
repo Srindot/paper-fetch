@@ -253,7 +253,7 @@ func (b *browser) drawHeader(c *canvas) {
 		{"gl", "library", len(b.all), foam, b.rootFor() == 0 && b.loc != paneRoot},
 		{"gp", "projects", len(b.projects), gold, b.rootFor() == 1 && b.loc != paneRoot},
 		{"gt", "tags", len(b.tags), iris, b.rootFor() == 2 && b.loc != paneRoot},
-		{"gd", "digest", len(b.digestItems()), love, b.rootFor() == 3 && b.loc != paneRoot},
+		{"gd", "digest", b.digestCount(), love, b.rootFor() == 3 && b.loc != paneRoot},
 	}
 	width := 0
 	for _, t := range tabs {
@@ -377,7 +377,7 @@ func (b *browser) rootRow(c *canvas, r rect, i int, hovered, active bool) {
 	case 2:
 		icon, h, n = g.tag, iris, len(b.tags)
 	case 3:
-		icon, h, n = g.digest, love, len(b.digestItems())
+		icon, h, n = g.digest, love, b.digestCount()
 	}
 	b.entry(c, r, r.y+i, icon, h, rootNames[i], fmt.Sprint(n), muted, hovered, active)
 	b.hits = append(b.hits, hit{r.x, r.x + r.w, r.y + i, "root", i})
@@ -987,7 +987,7 @@ func (b *browser) drawStatus(c *canvas) {
 	case paneTags:
 		count = plural(len(b.tags), "tag")
 	case paneDigest:
-		count = plural(len(b.digestItems()), "new preprint")
+		count = b.digestStatus()
 	}
 	if b.focus {
 		count = fmt.Sprintf("field %d/%d", b.fieldCur+1, len(b.fieldsOfCurrent()))
@@ -1089,7 +1089,7 @@ var helpKeys = [][2]string{
 	{"t", "edit tags — tab completes from tags you use"},
 	{"c", "citation tree · l unfolds · y copies title—authors · u the link"},
 	{"w", "who wrote it · l on an author lists their papers, yours ticked"},
-	{"gd", "digest: today's arXiv ranked against your library · R refresh"},
+	{"gd", "digest: today's arXiv under your tags · l folds · f one topic · a seen too · R refresh"},
 	{"a", "attach to this directory's shelf"},
 	{"d", "remove from project · forget from library"},
 	{"n  e", "edit notes · edit info.yaml"},

@@ -207,18 +207,41 @@ and a paper by an author you've saved gets a boost. Each paper shows its match
 score and the words that earned it (*matches your inflow · rotor · MPC*), so
 you can see why it's near the top. Papers you already own are ticked.
 
+The day reads as one list, in sections:
+
+```
+▾ #slam · #robotics                       13
+    81%  Multi-Session LiDAR Loop Closure …
+▾ like Nonlinear Model Predictive Control…  19
+    82%  Differentiable Predictive Current Control …
+▾ other close matches                       1
+▸ below the line                          818
+```
+
+- **Each paper appears once**, under the tag whose papers it resembles most.
+  Tags you always use together make one section. Until you've tagged much, a
+  paper of yours can anchor a section too (*like …*).
+- **Only the best 40 are above the line.** The rest of the day waits folded
+  below it.
+- **What you saw on an earlier day is left out.** The two-day window overlaps
+  yesterday's, so without this half the list would be repeats. `a` brings
+  them back.
+- `l` folds or unfolds a section (remembered), `f` shows one topic only, and
+  `h` on a paper goes to its heading.
+
 `⏎` opens the paper on arXiv, where the browser extension saves it as usual.
 `y` copies *Title — Authors*, `u` copies the link, `P` opens the PDF, `s`
 searches Google Scholar, and `R` fetches again.
 
 ```bash
-fetchpaper digest                          # the same list in the terminal
+fetchpaper digest                          # the same list in the terminal (-a: seen too, -n: how many)
 fetchpaper digest -cat cs.RO,eess.SY,cs.LG # choose what to follow (saved)
 ```
 
 The default categories are cs.RO, eess.SY, cs.LG and cs.CV; the
 [arXiv taxonomy](https://arxiv.org/category_taxonomy) lists the rest. Your
-choice is kept in `~/.config/fetchpaper/digest.yaml`. A fetch is reused for
+choice, the sections you folded and `show:` (how many go above the line) are
+kept in `~/.config/fetchpaper/digest.yaml`. A fetch is reused for
 six hours. Nothing but the category query is sent, and there's no account and
 no AI model: the ranking is plain word statistics against your own papers.
 

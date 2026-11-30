@@ -31,6 +31,24 @@ const digestMaxAge = 6 * time.Hour
 
 type digestConfig struct {
 	Categories []string `yaml:"categories"`
+	Folded     []string `yaml:"folded,omitempty"`       // tags whose section you closed
+	OtherShut  bool     `yaml:"other_folded,omitempty"` // "other close matches" is folded
+	Show       int      `yaml:"show,omitempty"`         // how many papers above the line
+}
+
+// digestShow is how many papers a day's digest puts above the line: what can
+// be read over a coffee. The rest wait below it.
+const digestShow = 40
+
+// digestFloor is the weakest match worth putting above the line at all, as a
+// fraction of the day's best; on a thin day the list is simply shorter.
+const digestFloor = 0.15
+
+func (c digestConfig) show() int {
+	if c.Show > 0 {
+		return c.Show
+	}
+	return digestShow
 }
 
 func digestConfigPath() string {
@@ -98,7 +116,8 @@ func cmdDigest(args []string) error {
 	fs := flag.NewFlagSet("digest", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	cats := fs.String("cat", "", "follow these arXiv categories from now on, comma separated (e.g. cs.RO,eess.SY)")
-	n := fs.Int("n", 15, "how many to show")
+	n := fs.Int("n", 0, "how many to put above the line (default 40, or show: in digest.yaml)")
+	all := fs.Bool("a", false, "include papers shown on earlier days")
 	refresh := fs.Bool("r", false, "fetch afresh instead of using today's copy")
 	if err := fs.Parse(args); err != nil {
 		return errSilent
@@ -110,7 +129,9 @@ func cmdDigest(args []string) error {
 				list = append(list, c)
 			}
 		}
-		if err := saveDigestConfig(digestConfig{Categories: list}); err != nil {
+		cfg := loadDigestConfig()
+		cfg.Categories = list
+		if err := saveDigestConfig(cfg); err != nil {
 			return err
 		}
 		fmt.Printf("%s following %s\n\n", ok(gCheck()), strings.Join(list, ", "))
@@ -129,37 +150,132 @@ func cmdDigest(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s %s\n\n", accent("today on arXiv"), dim(strings.Join(categories, " · ")+fmt.Sprintf(" · %d new", len(ranked))))
+	cfg := loadDigestConfig()
+	show := cfg.show()
+	if *n > 0 {
+		show = *n
+	}
+	now := time.Now()
+	seen := digest.LoadSeen(digestCacheDir())
+	plan := planDigest(ranked, seen, now.Format("2006-01-02"), *all, show)
+
+	summary := fmt.Sprintf(" · %d read · %d for you", len(ranked), plan.shown())
+	if plan.SeenBefore > 0 {
+		summary += fmt.Sprintf(" · %d seen before (-a shows them)", plan.SeenBefore)
+	}
+	fmt.Printf("%s %s\n", accent("today on arXiv"), dim(strings.Join(categories, " · ")+summary))
 	if len(entries) == 0 {
 		fmt.Println(secondary("  your library is empty, so nothing is ranked yet; newest first"))
 	}
 	owned := ownedArxiv(entries)
-	for i, r := range ranked {
-		if i == *n {
-			break
+	for _, sec := range plan.Sections {
+		fmt.Printf("\n%s %s\n\n", bold(sectionLabel(sec.Topic)), dim(fmt.Sprint(len(sec.Items))))
+		for _, r := range sec.Items {
+			printPreprint(r, owned[r.ID])
 		}
-		mark := "  "
-		if owned[r.ID] {
-			mark = ok(gCheck()) + " "
-		}
-		fmt.Printf("%s%s %s\n", mark, warn(scoreBar(r.Score, 5)), bold(truncate(r.Title, 72)))
-		who := ""
-		if len(r.Authors) > 0 {
-			who = r.Authors[0]
-			if len(r.Authors) > 1 {
-				who += " et al."
-			}
-		}
-		fmt.Printf("        %s  %s\n", secondary(truncate(who, 40)), dim(r.Primary))
-		if len(r.Why) > 0 {
-			fmt.Printf("        %s %s\n", dim("matches"), tagged(strings.Join(r.Why, " · ")))
-		}
-		if r.Author != "" {
-			fmt.Printf("        %s %s\n", dim("author you have saved:"), secondary(r.Author))
-		}
-		fmt.Printf("        %s\n\n", path(r.Link()))
 	}
+	if len(plan.Below) > 0 {
+		fmt.Printf("%s\n", dim(fmt.Sprintf("%d more below the line: fetchpaper digest -n %d", len(plan.Below), show+len(plan.Below))))
+	}
+	var ids []string
+	for _, sec := range plan.Sections {
+		for _, r := range sec.Items {
+			ids = append(ids, r.ID)
+		}
+	}
+	_ = seen.Mark(digestCacheDir(), ids, now)
 	return nil
+}
+
+func printPreprint(r digest.Ranked, owned bool) {
+	mark := "  "
+	if owned {
+		mark = ok(gCheck()) + " "
+	}
+	fmt.Printf("%s%s %s\n", mark, warn(scoreBar(r.Score, 5)), bold(truncate(r.Title, 72)))
+	who := ""
+	if len(r.Authors) > 0 {
+		who = r.Authors[0]
+		if len(r.Authors) > 1 {
+			who += " et al."
+		}
+	}
+	fmt.Printf("        %s  %s\n", secondary(truncate(who, 40)), dim(r.Primary))
+	if len(r.Why) > 0 {
+		fmt.Printf("        %s %s\n", dim("matches"), tagged(strings.Join(r.Why, " · ")))
+	}
+	if r.Author != "" {
+		fmt.Printf("        %s %s\n", dim("author you have saved:"), secondary(r.Author))
+	}
+	fmt.Printf("        %s\n\n", path(r.Link()))
+}
+
+// sectionLabel names a digest section.
+func sectionLabel(topic string) string {
+	switch {
+	case topic == "":
+		return "other close matches"
+	case strings.HasPrefix(topic, digest.LikePrefix):
+		return "like " + shortTitle(strings.TrimPrefix(topic, digest.LikePrefix), 44)
+	}
+	return topic
+}
+
+// shortTitle keeps a title to its name ("DiSCo-SLAM: …" to "DiSCo-SLAM") or
+// its first words, for a heading.
+func shortTitle(t string, n int) string {
+	if i := strings.Index(t, ": "); i >= 8 && i <= n {
+		return t[:i]
+	}
+	if len([]rune(t)) <= n {
+		return t
+	}
+	cut := string([]rune(t)[:n])
+	if i := strings.LastIndex(cut, " "); i > n/2 {
+		cut = cut[:i]
+	}
+	return strings.TrimRight(cut, " ,;:-") + "…"
+}
+
+// digestPlan is a day's digest laid out: what is above the line, grouped by
+// topic, and what waits below it.
+type digestPlan struct {
+	Sections   []digest.Section
+	Below      []digest.Ranked // best first
+	SeenBefore int             // left out: shown on an earlier day
+}
+
+func (p digestPlan) shown() int {
+	n := 0
+	for _, s := range p.Sections {
+		n += len(s.Items)
+	}
+	return n
+}
+
+// planDigest leaves out what you saw on earlier days (unless all), puts the
+// best show papers above the line, at most down to digestFloor, and groups
+// them by topic.
+func planDigest(ranked []digest.Ranked, seen digest.Seen, today string, all bool, show int) digestPlan {
+	var plan digestPlan
+	floor := digestFloor
+	if len(ranked) > 0 && ranked[0].Score == 0 {
+		floor = 0 // nothing to rank by: newest first, all of it
+	}
+	var above []digest.Ranked
+	for _, r := range ranked {
+		if !all && seen.Before(r.ID, today) {
+			plan.SeenBefore++
+			continue
+		}
+		if len(above) < show && r.Score >= floor {
+			above = append(above, r)
+		} else {
+			plan.Below = append(plan.Below, r)
+		}
+	}
+	plan.Sections = digest.Sections(above)
+	return plan
 }
 
 func ownedArxiv(entries []index.Entry) map[string]bool {
