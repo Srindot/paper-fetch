@@ -433,11 +433,13 @@ func (b *browser) drawDigestList(c *canvas, r rect) {
 		sel := i == b.cursor
 		if row.head {
 			h := gold
-			switch row.key {
-			case otherKey:
+			switch {
+			case row.key == otherKey:
 				h = subtle
-			case belowKey:
+			case row.key == belowKey:
 				h = muted
+			case strings.HasPrefix(row.key, "#"):
+				h = tagHue(strings.SplitN(row.key, " · ", 2)[0]) // the tag's own colour
 			}
 			b.entry(c, r, y, arrow(row.open), h, row.label, fmt.Sprint(row.n), muted, sel, true)
 			if !sel {

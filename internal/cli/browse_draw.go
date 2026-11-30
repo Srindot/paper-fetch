@@ -235,7 +235,7 @@ func (b *browser) drawHeader(c *canvas) {
 		crumb("tags", iris, true)
 	case paneTag:
 		crumb("tags", iris, false)
-		crumb("#"+b.scope, iris, true)
+		crumb("#"+b.scope, tagHue(b.scope), true)
 	case paneDigest:
 		crumb("digest", love, true)
 	}
@@ -412,7 +412,7 @@ func (b *browser) drawParent(c *canvas, r rect) {
 			if i >= r.h {
 				break
 			}
-			b.entry(c, r, r.y+i, g.tag, iris, t.name, "", muted, t.name == b.scope, false)
+			b.entry(c, r, r.y+i, g.tag, tagHue(t.name), t.name, "", muted, t.name == b.scope, false)
 		}
 	}
 }
@@ -462,7 +462,7 @@ func (b *browser) drawCurrent(c *canvas, r rect) {
 		for i := b.offset; i < len(b.tags) && i < b.offset+r.h; i++ {
 			t := b.tags[i]
 			y := r.y + i - b.offset
-			b.entry(c, r, y, g.tag, iris, t.name, fmt.Sprint(t.count), muted, i == b.cursor, true)
+			b.entry(c, r, y, g.tag, tagHue(t.name), t.name, fmt.Sprint(t.count), muted, i == b.cursor, true)
 			b.hits = append(b.hits, hit{r.x, r.x + r.w, y, "row", i})
 		}
 
@@ -588,7 +588,7 @@ func (b *browser) drawPreview(c *canvas, r rect) *placement {
 	case paneTags:
 		if b.cursor < len(b.tags) {
 			t := b.tags[b.cursor]
-			b.previewList(c, r, g.tag, iris, "#"+t.name, plural(t.count, "paper")+" carry this tag",
+			b.previewList(c, r, g.tag, tagHue(t.name), "#"+t.name, plural(t.count, "paper")+" carry this tag",
 				b.papersTagged(t.name))
 		}
 	default:
@@ -841,7 +841,7 @@ func (b *browser) previewPaper(c *canvas, r rect, it *item) *placement {
 				}
 			}
 			x = c.put(x, y, g.capL, fgs(overlay), lim)
-			x = c.put(x, y, "#"+t, on(iris, overlay), lim)
+			x = c.put(x, y, "#"+t, on(tagHue(t), overlay), lim)
 			x = c.put(x, y, g.capR, fgs(overlay), lim) + 1
 		}
 		y++
@@ -953,7 +953,7 @@ func (b *browser) drawStatus(c *canvas) {
 	case paneTags:
 		mode, mh = "TAGS", iris
 	case paneTag:
-		mode, mh = "#"+strings.ToUpper(clipText(b.scope, 16)), iris
+		mode, mh = "#"+strings.ToUpper(clipText(b.scope, 16)), tagHue(b.scope)
 	case paneDigest:
 		mode, mh = "DIGEST", love
 	}
@@ -1254,7 +1254,7 @@ func (b *browser) previewProject(c *canvas, r rect, pr project) {
 				x = r.x
 			}
 			x = c.put(x, y, g.capL, fgs(overlay), lim)
-			x = c.put(x, y, "#"+t, on(iris, overlay), lim)
+			x = c.put(x, y, "#"+t, on(tagHue(t), overlay), lim)
 			x = c.put(x, y, g.capR, fgs(overlay), lim) + 1
 		}
 		y += 2
@@ -1347,7 +1347,7 @@ func (b *browser) drawRootContents(c *canvas, r rect) {
 			if i >= r.h {
 				break
 			}
-			b.entry(c, r, r.y+i, g.tag, iris, t.name, fmt.Sprint(t.count), muted, false, false)
+			b.entry(c, r, r.y+i, g.tag, tagHue(t.name), t.name, fmt.Sprint(t.count), muted, false, false)
 		}
 		return
 	}
@@ -1411,7 +1411,7 @@ func (b *browser) previewTags(c *canvas, r rect) {
 			}
 		}
 		x = c.put(x, y, g.capL, fgs(overlay), lim)
-		x = c.put(x, y, "#"+t.name, on(iris, overlay), lim)
+		x = c.put(x, y, "#"+t.name, on(tagHue(t.name), overlay), lim)
 		x = c.put(x, y, " "+fmt.Sprint(t.count), on(muted, overlay), lim)
 		x = c.put(x, y, g.capR, fgs(overlay), lim) + 1
 	}

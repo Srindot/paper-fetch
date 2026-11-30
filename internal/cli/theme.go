@@ -2,8 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"hash/fnv"
 	"os"
 	"strings"
+	"sync/atomic"
 )
 
 // Rosé Pine. https://rosepinetheme.com
@@ -141,3 +143,53 @@ var (
 	gBullet = func() string { return glyph("▸", ">") }
 	gWarn   = func() string { return glyph("!", "!") }
 )
+
+// tagPalette is Rosé Pine's accents, one of which each tag wears.
+var tagPalette = []hue{iris, foam, rose, gold, love, pine}
+
+// tagHue gives a tag its own colour, the same in the list, the pills, the
+// editor and the digest. Each tag starts from the colour its name hashes to;
+// assignTagHues then moves tags off colours already taken, most used first,
+// so a handful of tags are all told apart and the common ones keep theirs.
+func tagHue(tag string) hue {
+	tag = strings.ToLower(strings.TrimPrefix(tag, "#"))
+	if m := tagHues.Load(); m != nil {
+		if h, ok := (*m)[tag]; ok {
+			return h
+		}
+	}
+	return tagPalette[tagSlot(tag)]
+}
+
+func tagSlot(tag string) int {
+	h := fnv.New32a()
+	h.Write([]byte(tag))
+	return int(h.Sum32() % uint32(len(tagPalette)))
+}
+
+var tagHues atomic.Pointer[map[string]hue]
+
+// assignTagHues colours the library's tags, given most used first. Once
+// every colour is taken, the next tags share again, starting afresh.
+func assignTagHues(tags []string) {
+	m := map[string]hue{}
+	taken := make([]bool, len(tagPalette))
+	used := 0
+	for _, t := range tags {
+		t = strings.ToLower(t)
+		if _, ok := m[t]; ok {
+			continue
+		}
+		if used == len(tagPalette) {
+			taken, used = make([]bool, len(tagPalette)), 0
+		}
+		i := tagSlot(t)
+		for taken[i] {
+			i = (i + 1) % len(tagPalette)
+		}
+		taken[i] = true
+		used++
+		m[t] = tagPalette[i]
+	}
+	tagHues.Store(&m)
+}

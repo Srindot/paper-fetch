@@ -251,7 +251,7 @@ func (b *browser) drawTagEditor(c *canvas) {
 				break
 			}
 		}
-		x = c.put(x, y, chip, style{fg: iris, bg: overlay, hasFg: true, hasBg: true}, limit)
+		x = c.put(x, y, chip, style{fg: tagHue(t), bg: overlay, hasFg: true, hasBg: true}, limit)
 		x++
 	}
 	if len(te.chosen) == 0 {
@@ -305,7 +305,7 @@ func (b *browser) drawTagEditor(c *canvas) {
 			c.put(limit-textWidth(n)-1, ry, n, style{fg: subtle, bg: highlight, hasFg: true, hasBg: true}, limit)
 			continue
 		}
-		c.put(left, ry, "#"+clipText(sugg[i], w-14), st(iris, false), limit)
+		c.put(left, ry, "#"+clipText(sugg[i], w-14), st(tagHue(sugg[i]), false), limit)
 		c.put(limit-textWidth(n)-1, ry, n, st(muted, false), limit)
 	}
 

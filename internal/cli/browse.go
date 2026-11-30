@@ -559,6 +559,11 @@ func (b *browser) buildTags() {
 		}
 		return strings.ToLower(b.tags[i].name) < strings.ToLower(b.tags[j].name)
 	})
+	names := make([]string, len(b.tags))
+	for i, t := range b.tags {
+		names[i] = t.name
+	}
+	assignTagHues(names)
 }
 
 func hasTag(it *item, tag string) bool {

@@ -84,3 +84,20 @@ func TestClickingAHintRunsIt(t *testing.T) {
 	}
 	t.Fatal("no clickable t hint")
 }
+
+func TestEveryTagGetsItsOwnColourWhileThereAreColoursToGo(t *testing.T) {
+	defer tagHues.Store(nil)
+	tags := []string{"SLAM", "Robotics", "Vision", "Motion Planning", "mpc", "rl"}
+	assignTagHues(tags)
+	seen := map[hue]string{}
+	for _, tg := range tags {
+		h := tagHue(tg)
+		if other, ok := seen[h]; ok {
+			t.Errorf("%s and %s share a colour", tg, other)
+		}
+		seen[h] = tg
+	}
+	if tagHue("#slam") != tagHue("SLAM") {
+		t.Error("a tag's colour should not depend on case or the #")
+	}
+}
