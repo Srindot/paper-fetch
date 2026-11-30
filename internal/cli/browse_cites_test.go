@@ -146,3 +146,53 @@ func TestLinkForAPaperWithoutDOI(t *testing.T) {
 		t.Errorf("link = %q", w.Link())
 	}
 }
+
+func TestAuthorsTabListsTheirPapersAndMarksYours(t *testing.T) {
+	b := treeBrowser(t)
+	b.cites.set.Authors = []citations.Author{
+		{Name: "Marjan Dodic", ID: "A1", Works: 12, Institution: "University of Ljubljana"},
+	}
+	b.cites.setLoaded(b.cites.set)
+	raw, _ := json.Marshal([]citations.Work{
+		{ID: "W7", Title: "Principles of helicopter aerodynamics", DOI: "10.1017/leishman", Year: 2006},
+		{ID: "W8", Title: "Rotor wake measurements", Year: 2023},
+	})
+	os.WriteFile(filepath.Join(citeCacheDir(), "A1.works.json"), raw, 0o644)
+
+	b.citeKey([]byte{9}) // cited by
+	b.citeKey([]byte{9}) // authors
+	if b.cites.tab != tabAuthors {
+		t.Fatalf("tab = %d", b.cites.tab)
+	}
+	if !b.onAuthorRow() {
+		t.Error("the cursor should start on the first author")
+	}
+	b.citeKey([]byte{'l'})
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		b.mu.RLock()
+		done := b.cites.roots[tabAuthors][0].loaded
+		b.mu.RUnlock()
+		if done || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	c := newCanvas(90, 30)
+	b.drawCites(c, rect{0, 0, 90, 30})
+	text := strings.Join(screen(c), "\n")
+	for _, want := range []string{"authors 1", "Marjan Dodic", "you have 1 · 12 papers", "University of Ljubljana", "Rotor wake measurements"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	if got, _ := cellOf(c, "Principles of helicopter aerodynamics"); got.st.fg != foam {
+		t.Error("an author's paper you own should be drawn in foam")
+	}
+
+	b.citeKey([]byte{9}) // and round again to references
+	if b.cites.tab != tabRefs {
+		t.Errorf("tab should wrap round, got %d", b.cites.tab)
+	}
+}

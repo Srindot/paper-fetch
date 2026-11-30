@@ -45,6 +45,95 @@ type Set struct {
 	References   []Work    `json:"references"`
 	CitedBy      []Work    `json:"cited_by"`
 	CitedByTotal int       `json:"cited_by_total"`
+	// Authors is filled the first time the authors tab is opened.
+	Authors []Author `json:"authors,omitempty"`
+}
+
+// Author is one of a paper's authors, as OpenAlex has disambiguated them:
+// the id stands for the person, not the name, so two people called Y. Huang
+// keep separate lists.
+type Author struct {
+	Name        string `json:"name"`
+	ID          string `json:"openalex"`
+	Institution string `json:"institution,omitempty"`
+	Works       int    `json:"works_count,omitempty"`
+	Cited       int    `json:"cited_by_count,omitempty"`
+}
+
+// Link is the author's OpenAlex profile.
+func (a Author) Link() string {
+	if a.ID == "" {
+		return ""
+	}
+	return "https://openalex.org/" + a.ID
+}
+
+// AuthorsOf lists a paper's authors in byline order, with how much each has
+// written. Two requests: the paper's authorships, then the authors' counts.
+func AuthorsOf(workID string) ([]Author, error) {
+	workID = shortID(workID)
+	if workID == "" {
+		return nil, ErrUnknown
+	}
+	var head struct {
+		Authorships []struct {
+			Author struct {
+				ID   string `json:"id"`
+				Name string `json:"display_name"`
+			} `json:"author"`
+			Institutions []struct {
+				Name string `json:"display_name"`
+			} `json:"institutions"`
+		} `json:"authorships"`
+	}
+	if err := get("/works/"+workID, url.Values{"select": {"id,authorships"}}, &head); err != nil {
+		return nil, err
+	}
+	var out []Author
+	var ids []string
+	for _, a := range head.Authorships {
+		au := Author{Name: a.Author.Name, ID: shortID(a.Author.ID)}
+		if len(a.Institutions) > 0 {
+			au.Institution = a.Institutions[0].Name
+		}
+		if au.Name == "" {
+			continue
+		}
+		out = append(out, au)
+		if au.ID != "" {
+			ids = append(ids, au.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+
+	// The counts are a nicety; the list is useful without them.
+	var page struct {
+		Results []struct {
+			ID    string `json:"id"`
+			Works int    `json:"works_count"`
+			Cited int    `json:"cited_by_count"`
+		} `json:"results"`
+	}
+	for start := 0; start < len(ids); start += 50 {
+		end := min(start+50, len(ids))
+		if err := get("/authors", url.Values{
+			"filter":   {"openalex:" + strings.Join(ids[start:end], "|")},
+			"per-page": {"50"},
+			"select":   {"id,works_count,cited_by_count"},
+		}, &page); err != nil {
+			break
+		}
+		for _, r := range page.Results {
+			for i := range out {
+				if out[i].ID == shortID(r.ID) {
+					out[i].Works, out[i].Cited = r.Works, r.Cited
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // ErrNoIdentifier means there is nothing to look the paper up by.
@@ -242,16 +331,25 @@ type Direction int
 const (
 	References Direction = iota
 	CitedBy
+	// ByAuthor lists an author's papers: List is then given an author id.
+	ByAuthor
 )
 
+// maxByAuthor bounds an author's list, most cited first.
+const maxByAuthor = 200
+
 func (d Direction) suffix() string {
-	if d == CitedBy {
+	switch d {
+	case CitedBy:
 		return "cited-by"
+	case ByAuthor:
+		return "works"
 	}
 	return "references"
 }
 
-// List returns one direction of any paper's citations by its OpenAlex id,
+// List returns one direction of any paper's citations by its OpenAlex id
+// (or, for ByAuthor, an author's papers by the author's id),
 // owned or not: this is what unfolds a branch of the tree. Results are kept
 // in cacheDir, one small file per paper and direction, so a branch opened
 // once reopens instantly and offline. Each direction costs one or two
@@ -286,6 +384,20 @@ func List(id string, d Direction, cacheDir string) ([]Work, error) {
 			return nil, err
 		}
 		out = refs
+	case ByAuthor:
+		var page workPage
+		err := get("/works", url.Values{
+			"filter":   {"author.id:" + id},
+			"sort":     {"cited_by_count:desc"},
+			"per-page": {fmt.Sprint(maxByAuthor)},
+			"select":   {workFields},
+		}, &page)
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range page.Results {
+			out = append(out, w.work())
+		}
 	case CitedBy:
 		var page workPage
 		err := get("/works", url.Values{

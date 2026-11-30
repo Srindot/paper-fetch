@@ -136,6 +136,12 @@ clicking a key in the bar runs it.
   already own are drawn in a different colour with a tick, and `⏎` jumps to
   your copy. For the rest, `y` copies *Title — Authors*, `u` copies the link
   and `Y` the title; `⏎` opens the link and `s` searches Google Scholar.
+- **`w` shows who wrote it.** The citation column's third tab lists the
+  paper's authors with their institution and how much they have written; `l`
+  on one lists all their papers, most cited first, with the ones you already
+  have ticked and counted. Each of those unfolds into its references like any
+  other paper. On an author, `y` copies the name, `u` their profile link and
+  `s` searches Google Scholar's author pages.
 - **`space` marks papers**, so copying, tagging, attaching, status and ratings
   apply to all of them at once.
 - **Links are clickable** and the mouse works. Hold shift to use your
@@ -151,6 +157,7 @@ clicking a key in the bar runs it.
 | `y` | copy menu, or copy the selected field |
 | `t` | edit tags |
 | `c` | citation tree: `l` unfold, `h` fold, `y` copy, `u` link |
+| `w` | the paper's authors: `l` lists their papers |
 | `r` · `1`–`5` `0` | reading status · rating |
 | `space` `ctrl-a` | mark · mark all |
 | `a` · `d` | attach here · remove / forget |

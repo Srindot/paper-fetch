@@ -163,7 +163,11 @@ func (b *browser) key(in []byte) int {
 		}
 	case 'c':
 		if b.listingPapers() {
-			b.openCites()
+			b.openCites(tabRefs)
+		}
+	case 'w':
+		if b.listingPapers() {
+			b.openCites(tabAuthors)
 		}
 	case '0', '1', '2', '3', '4', '5':
 		if b.listingPapers() {
@@ -233,7 +237,10 @@ func (b *browser) focusKey(in []byte) int {
 		b.openTagEditor()
 	case 'c':
 		b.focus = false
-		b.openCites()
+		b.openCites(tabRefs)
+	case 'w':
+		b.focus = false
+		b.openCites(tabAuthors)
 	case '0', '1', '2', '3', '4', '5':
 		b.setRating(int(in[0] - '0'))
 	case 'p':

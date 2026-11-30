@@ -22,12 +22,17 @@ import (
 // jumps to it. For the rest: y copies "Title — Authors" for a search, u the
 // link, Y the title alone; ⏎ opens the link and s searches Google Scholar.
 //
+// The third tab lists the paper's authors; l on one unfolds everything they
+// have written, most cited first, and each of those unfolds into its
+// references as usual. w opens the pane straight on it.
+//
 // The first level is kept beside the paper (citations.json); every branch
 // unfolded is kept in <library>/.cache/openalex, so walking back over the
 // tree costs nothing and works offline.
 
 type citeNode struct {
 	w        citations.Work
+	author   *citations.Author // set on an author's row; w is then empty
 	open     bool
 	loaded   bool
 	loading  bool
@@ -37,16 +42,25 @@ type citeNode struct {
 
 type citesView struct {
 	it      *item
-	tab     int // 0 references, 1 cited by
-	cur     [2]int
-	off     [2]int
+	tab     int // tabRefs, tabCitedBy or tabAuthors
+	cur     [3]int
+	off     [3]int
 	loading bool
 	err     string
 	set     *citations.Set
-	roots   [2][]*citeNode
+	roots   [3][]*citeNode
+
+	authorsLoading bool
+	authorsErr     string
 }
 
-var citeTabs = []string{"references", "cited by"}
+const (
+	tabRefs = iota
+	tabCitedBy
+	tabAuthors
+)
+
+var citeTabs = []string{"references", "cited by", "authors"}
 
 // citeRow is one visible line of the tree.
 type citeRow struct {
@@ -70,6 +84,44 @@ func (cv *citesView) setLoaded(set *citations.Set) {
 	cv.set = set
 	cv.roots[0] = nodesOf(set.References)
 	cv.roots[1] = nodesOf(set.CitedBy)
+	cv.roots[2] = authorNodes(set.Authors)
+}
+
+func authorNodes(as []citations.Author) []*citeNode {
+	out := make([]*citeNode, len(as))
+	for i := range as {
+		a := as[i]
+		out[i] = &citeNode{author: &a}
+	}
+	return out
+}
+
+// ensureAuthors looks the paper's authors up the first time the tab is
+// shown, and keeps them in citations.json beside the rest. Caller holds b.mu.
+func (b *browser) ensureAuthors(cv *citesView) {
+	if cv.tab != tabAuthors || cv.set == nil || cv.set.Authors != nil || cv.authorsLoading {
+		return
+	}
+	cv.authorsLoading, cv.authorsErr = true, ""
+	id, dir := cv.set.ID, cv.it.e.LibraryPath
+	go func() {
+		as, err := citations.AuthorsOf(id)
+		b.mu.Lock()
+		cv.authorsLoading = false
+		if err != nil {
+			cv.authorsErr = err.Error()
+		} else {
+			if as == nil {
+				as = []citations.Author{} // looked up, and there are none
+			}
+			cv.set.Authors = as
+			cv.roots[tabAuthors] = authorNodes(as)
+			set := *cv.set
+			defer func() { _ = citations.Save(dir, &set) }()
+		}
+		b.mu.Unlock()
+		b.dirty.Store(true)
+	}()
 }
 
 // rows flattens the open part of the current tab's tree. Caller holds b.mu.
@@ -105,20 +157,20 @@ func (cv *citesView) rows() []citeRow {
 
 func citeCacheDir() string { return filepath.Join(library.Root(), ".cache", "openalex") }
 
-func (b *browser) openCites() {
+func (b *browser) openCites(tab int) {
 	it := b.current()
 	if it == nil {
 		return
 	}
-	cv := &citesView{it: it}
+	cv := &citesView{it: it, tab: tab}
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.cites = cv
 	if set, err := citations.Load(it.e.LibraryPath); err == nil {
 		cv.setLoaded(set)
-		b.mu.Unlock()
+		b.ensureAuthors(cv)
 		return
 	}
-	b.mu.Unlock()
 	b.fetchCites(cv)
 }
 
@@ -145,24 +197,32 @@ func (b *browser) fetchCites(cv *citesView) {
 			cv.err = err.Error()
 		default:
 			cv.setLoaded(set)
+			b.ensureAuthors(cv)
 		}
 		b.mu.Unlock()
 		b.dirty.Store(true)
 	}()
 }
 
-// unfold opens a node, fetching its branch the first time.
-func (b *browser) unfold(n *citeNode, d citations.Direction) {
+// unfold opens a node, fetching its branch the first time: an author's
+// papers, or a paper's references (its citers on the cited-by tab).
+func (b *browser) unfold(n *citeNode, tab int) {
 	if n.loaded || n.loading {
 		n.open = true
 		return
 	}
-	if n.w.ID == "" {
-		n.open, n.err = true, "OpenAlex gave no id for this paper, so it cannot be unfolded"
+	d, id := citations.References, n.w.ID
+	switch {
+	case n.author != nil:
+		d, id = citations.ByAuthor, n.author.ID
+	case tab == tabCitedBy:
+		d = citations.CitedBy
+	}
+	if id == "" {
+		n.open, n.err = true, "OpenAlex gave no id for this, so it cannot be unfolded"
 		return
 	}
 	n.open, n.loading, n.err = true, true, ""
-	id := n.w.ID
 	go func() {
 		ws, err := citations.List(id, d, citeCacheDir())
 		b.mu.Lock()
@@ -193,10 +253,18 @@ func (b *browser) citeKey(in []byte) int {
 		row = &rows[cv.cur[t]]
 	}
 	var w *citations.Work
+	var au *citations.Author
 	if row != nil && row.n != nil {
-		w = &row.n.w
+		if row.n.author != nil {
+			au = row.n.author
+		} else {
+			w = &row.n.w
+		}
 	}
-	dir := citations.Direction(t)
+	switchTab := func(by int) {
+		cv.tab = (cv.tab + by + len(citeTabs)) % len(citeTabs)
+		b.ensureAuthors(cv)
+	}
 
 	move := func(n int) {
 		cv.cur[t] = max(0, min(len(rows)-1, cv.cur[t]+n))
@@ -216,7 +284,7 @@ func (b *browser) citeKey(in []byte) int {
 	}
 	right := func() {
 		if row != nil && row.n != nil {
-			b.unfold(row.n, dir)
+			b.unfold(row.n, t)
 		}
 	}
 	left := func() {
@@ -241,12 +309,36 @@ func (b *browser) citeKey(in []byte) int {
 			case 'D':
 				left()
 			case 'Z': // shift-tab
-				cv.tab = 1 - cv.tab
+				switchTab(-1)
 			}
 			return 3
 		}
 		b.cites = nil
 		return 1
+	}
+
+	if au != nil {
+		switch in[0] {
+		case 'y', 'Y':
+			b.copied(au.Name, "copied · "+au.Name)
+			return 1
+		case 'u':
+			if link := au.Link(); link != "" {
+				b.copied(link, "copied link · "+link)
+			}
+			return 1
+		case 13, 10:
+			right()
+			return 1
+		case 'o':
+			if link := au.Link(); link != "" {
+				b.report(openExternal(link), "opened "+link)
+			}
+			return 1
+		case 's':
+			b.report(openExternal(scholarAuthorURL(au.Name)), "searching Google Scholar for "+au.Name)
+			return 1
+		}
 	}
 
 	switch in[0] {
@@ -267,16 +359,19 @@ func (b *browser) citeKey(in []byte) int {
 	case 'h':
 		left()
 	case 9:
-		cv.tab = 1 - cv.tab
+		switchTab(1)
 	case 'c', 'q':
 		b.cites = nil
 	case 'R':
 		// Refetch the branch under the cursor, or the whole first level.
 		if row != nil && row.n != nil && row.n.open && row.n.loaded {
 			row.n.loaded, row.n.children = false, nil
-			b.unfold(row.n, dir)
+			b.unfold(row.n, t)
+		} else if t == tabAuthors && cv.set != nil {
+			cv.set.Authors, cv.roots[tabAuthors], cv.authorsErr = nil, nil, ""
+			b.ensureAuthors(cv)
 		} else {
-			cv.set, cv.roots = nil, [2][]*citeNode{}
+			cv.set, cv.roots = nil, [3][]*citeNode{}
 			b.fetchCites(cv)
 		}
 	case 'y':
@@ -355,6 +450,10 @@ func searchLine(w citations.Work) string {
 	return w.Title + " — " + strings.Join(a, ", ")
 }
 
+func scholarAuthorURL(name string) string {
+	return "https://scholar.google.com/citations?view_op=search_authors&mauthors=" + url.QueryEscape(name)
+}
+
 func scholarURL(w citations.Work) string {
 	q := w.Title
 	if len(w.Authors) > 0 {
@@ -425,9 +524,14 @@ func (b *browser) drawCites(c *canvas, r rect) {
 	for i, name := range citeTabs {
 		n := ""
 		if set != nil {
-			if i == 0 {
+			switch i {
+			case tabRefs:
 				n = fmt.Sprint(len(set.References))
-			} else {
+			case tabAuthors:
+				if set.Authors != nil {
+					n = fmt.Sprint(len(set.Authors))
+				}
+			default:
 				n = fmt.Sprint(len(set.CitedBy))
 				if set.CitedByTotal > len(set.CitedBy) {
 					n = fmt.Sprintf("%d of %d", len(set.CitedBy), set.CitedByTotal)
@@ -465,9 +569,16 @@ func (b *browser) drawCites(c *canvas, r rect) {
 	case cv.loading:
 		c.put(body.x, body.y, spinner[0]+" asking OpenAlex…", fgs(gold), lim)
 		return
-	case cv.err != "":
+	case cv.tab == tabAuthors && cv.authorsLoading:
+		c.put(body.x, body.y, spinner[0]+" asking OpenAlex who wrote it…", fgs(gold), lim)
+		return
+	case cv.err != "" || (cv.tab == tabAuthors && cv.authorsErr != ""):
+		msg := cv.err
+		if msg == "" {
+			msg = cv.authorsErr
+		}
 		y := body.y
-		for _, line := range wrapLines(cv.err, r.w, 4) {
+		for _, line := range wrapLines(msg, r.w, 4) {
 			c.put(body.x, y, line, fgs(love), lim)
 			y++
 		}
@@ -478,8 +589,11 @@ func (b *browser) drawCites(c *canvas, r rect) {
 	rows := cv.rows()
 	if len(rows) == 0 {
 		msg := "OpenAlex lists no references for this paper."
-		if cv.tab == 1 {
+		switch cv.tab {
+		case tabCitedBy:
 			msg = "Nothing cites this paper yet, as far as OpenAlex knows."
+		case tabAuthors:
+			msg = "OpenAlex lists no authors for this paper."
 		}
 		for i, line := range wrapLines(msg, r.w, 3) {
 			c.put(body.x, body.y+i, line, fgs(muted), lim)
@@ -553,6 +667,31 @@ func (b *browser) drawCites(c *canvas, r rect) {
 		}
 		x = c.put(x, y, arrow+" ", bg(fgs(muted)), lim)
 
+		if a := n.author; a != nil {
+			x = c.put(x, y, g.users+" ", bg(fgs(iris)), lim)
+			meta := ""
+			if a.Works > 0 {
+				meta = fmt.Sprintf("%d papers", a.Works)
+			}
+			if n.loaded {
+				if k := ownedAmong(owned, n.children); k > 0 {
+					meta = fmt.Sprintf("you have %d · ", k) + meta
+				}
+			}
+			room := lim - x - 1
+			if meta != "" && room > 24 {
+				room -= textWidth(meta) + 2
+				c.put(lim-textWidth(meta)-1, y, meta, bg(fgs(muted)), lim)
+			}
+			nameSt := fgb(iris)
+			if sel {
+				nameSt = fgb(rose)
+			}
+			c.put(x, y, clipText(a.Name, room), bg(nameSt.linked(a.Link())), lim)
+			b.hits = append(b.hits, hit{r.x, r.x + r.w, y, "cite", i})
+			continue
+		}
+
 		mine := owned.of(n.w) != nil
 		titleSt := fgs(text)
 		if mine {
@@ -589,7 +728,30 @@ func (b *browser) drawCites(c *canvas, r rect) {
 	if detailH > 0 {
 		c.put(r.x, dy, strings.Repeat("─", r.w), fgs(highlight), lim)
 	}
-	if cur := rows[cv.cur[t]]; cur.n != nil && detailH > 0 {
+	if cur := rows[cv.cur[t]]; cur.n != nil && cur.n.author != nil && detailH > 0 {
+		a := cur.n.author
+		y := dy + 1
+		c.put(r.x, y, clipText(a.Name, r.w), fgb(iris), lim)
+		y++
+		if a.Institution != "" && y < r.y+r.h {
+			c.put(r.x, y, clipText(a.Institution, r.w), fgs(subtle), lim)
+			y++
+		}
+		var facts []string
+		if a.Works > 0 {
+			facts = append(facts, fmt.Sprintf("%d papers", a.Works))
+		}
+		if a.Cited > 0 {
+			facts = append(facts, fmt.Sprintf("cited %d", a.Cited))
+		}
+		if len(facts) > 0 && y < r.y+r.h {
+			c.put(r.x, y, strings.Join(facts, " · "), fgs(muted), lim)
+			y++
+		}
+		if y < r.y+r.h {
+			c.put(r.x, y, "l lists their papers, most cited first", fgs(pine), lim)
+		}
+	} else if cur := rows[cv.cur[t]]; cur.n != nil && detailH > 0 {
 		w := cur.n.w
 		it := owned.of(w)
 		y := dy + 1
@@ -630,4 +792,15 @@ func (b *browser) drawCites(c *canvas, r rect) {
 		}
 	}
 
+}
+
+// ownedAmong counts the papers in a list that are already in the library.
+func ownedAmong(o ownership, ns []*citeNode) int {
+	k := 0
+	for _, n := range ns {
+		if n.author == nil && o.of(n.w) != nil {
+			k++
+		}
+	}
+	return k
 }

@@ -1084,6 +1084,7 @@ var helpKeys = [][2]string{
 	{"1–5  0", "rate · clear the rating"},
 	{"t", "edit tags — tab completes from tags you use"},
 	{"c", "citation tree · l unfolds · y copies title—authors · u the link"},
+	{"w", "who wrote it · l on an author lists their papers, yours ticked"},
 	{"gd", "digest: today's arXiv ranked against your library · R refresh"},
 	{"a", "attach to this directory's shelf"},
 	{"d", "remove from project · forget from library"},

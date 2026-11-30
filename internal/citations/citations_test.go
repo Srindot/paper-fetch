@@ -105,3 +105,51 @@ func TestLinkPrefersDOI(t *testing.T) {
 		t.Errorf("link without DOI = %q", got)
 	}
 }
+
+func TestAuthorsAndTheirPapers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch {
+		case r.URL.Path == "/works/W1":
+			w.Write([]byte(`{"id":"https://openalex.org/W1","authorships":[
+				{"author":{"id":"https://openalex.org/A1","display_name":"Yewei Huang"},"institutions":[{"display_name":"Stevens Institute of Technology"}]},
+				{"author":{"id":"https://openalex.org/A2","display_name":"Brendan Englot"},"institutions":[]}]}`))
+		case r.URL.Path == "/authors" && q.Get("filter") == "openalex:A1|A2":
+			w.Write([]byte(`{"results":[{"id":"https://openalex.org/A2","works_count":120,"cited_by_count":4000},
+				{"id":"https://openalex.org/A1","works_count":9,"cited_by_count":300}]}`))
+		case r.URL.Path == "/works" && q.Get("filter") == "author.id:A1":
+			if q.Get("sort") != "cited_by_count:desc" {
+				t.Errorf("sort = %q", q.Get("sort"))
+			}
+			w.Write([]byte(`{"results":[{"id":"https://openalex.org/W1","title":"DiSCo-SLAM","publication_year":2022},
+				{"id":"https://openalex.org/W5","title":"Another one","publication_year":2024}]}`))
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+
+	as, err := AuthorsOf("W1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(as) != 2 || as[0].Name != "Yewei Huang" || as[0].Works != 9 || as[0].Institution != "Stevens Institute of Technology" ||
+		as[1].Works != 120 || as[1].Cited != 4000 {
+		t.Fatalf("authors = %+v", as)
+	}
+	if as[0].Link() != "https://openalex.org/A1" {
+		t.Errorf("link = %s", as[0].Link())
+	}
+
+	cache := t.TempDir()
+	ws, err := List("A1", ByAuthor, cache)
+	if err != nil || len(ws) != 2 || ws[0].Title != "DiSCo-SLAM" {
+		t.Fatalf("works = %+v, %v", ws, err)
+	}
+	srv.Close() // a second look comes from the cache
+	if ws, err := List("A1", ByAuthor, cache); err != nil || len(ws) != 2 {
+		t.Errorf("cached works = %+v, %v", ws, err)
+	}
+}
