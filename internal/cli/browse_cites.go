@@ -178,12 +178,6 @@ func (b *browser) unfold(n *citeNode, d citations.Direction) {
 	}()
 }
 
-func (b *browser) closeCites() {
-	b.mu.Lock()
-	b.cites = nil
-	b.mu.Unlock()
-}
-
 // citeKey handles keys while the pane is open.
 func (b *browser) citeKey(in []byte) int {
 	b.mu.Lock()

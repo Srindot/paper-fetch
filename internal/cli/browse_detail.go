@@ -273,7 +273,9 @@ func (b *browser) drawDetail(c *canvas, r rect, it *item) {
 				if f.open != nil {
 					hint += " · ⏎ " + f.openWhat
 				}
-				c.put(lim-textWidth(hint), y, hint, fgs(muted), lim)
+				if hx := lim - textWidth(hint); hx > nx+1 { // never over the label
+					c.put(hx, y, hint, fgs(muted), lim)
+				}
 			}
 		}})
 

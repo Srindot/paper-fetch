@@ -40,7 +40,7 @@ A paper attached to no project isn't pending; it's simply unattached.
 
 ## Install
 
-Needs Go 1.25+ to build, and poppler (`pdftotext`, `pdftoppm`, `pdfinfo`) at
+Needs Go 1.26+ to build (it fetches the patched 1.26.11 toolchain itself), and poppler (`pdftotext`, `pdftoppm`, `pdfinfo`) at
 runtime.
 
 ```bash

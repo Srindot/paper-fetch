@@ -16,13 +16,6 @@ import (
 	"github.com/srindot/paper-fetch/internal/paper"
 )
 
-func renderSubtitle(s string) string {
-	if i := strings.Index(s, "#"); i >= 0 {
-		return secondary(s[:i]) + tagged(s[i:])
-	}
-	return secondary(s)
-}
-
 func cmdList(args []string) error {
 	fs := flag.NewFlagSet("list", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)

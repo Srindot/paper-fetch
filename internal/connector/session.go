@@ -176,12 +176,6 @@ func (st *sessionStore) get(id string) (*session, bool) {
 	return s, ok
 }
 
-func (st *sessionStore) close(id string) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	delete(st.m, id)
-}
-
 // expired returns sessions past their deadline and forgets them: an unfiled
 // session after the TTL, which is a failed capture the caller reports, and a
 // filed one once the popup can no longer be editing it.

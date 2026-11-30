@@ -193,10 +193,6 @@ func indexOf(list []string, s string) int {
 	return -1
 }
 
-// contentsUpdate is contents.Update, named locally so callers elsewhere in
-// this package do not each need the import.
-func contentsUpdate(dir string) (int, error) { return contents.Update(dir) }
-
 // cmdContents brings contents.md up to date by hand, for a directory whose
 // papers were filed before the file existed, or whose tags have since changed.
 func cmdContents(args []string) error {

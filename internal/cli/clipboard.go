@@ -7,8 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-
-	"github.com/srindot/paper-fetch/internal/paper"
 )
 
 // clipboardTools in preference order. Wayland first, then X, then macOS.
@@ -67,12 +65,4 @@ func fileToClipboard(paths []string) (string, error) {
 		return argv[0], nil
 	}
 	return "", fmt.Errorf("copying files needs wl-clipboard or xclip")
-}
-
-// citation renders "Title — Authors", the form you paste into prose.
-func citation(p *paper.Paper) string {
-	if len(p.Authors) == 0 {
-		return p.Title
-	}
-	return p.Title + " — " + p.AuthorLine()
 }

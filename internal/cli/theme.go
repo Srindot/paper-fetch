@@ -36,30 +36,6 @@ var (
 	highlight = hue{0x40, 0x3d, 0x52, 238} // the active column's cursor
 )
 
-// on paints s with a foreground and a background together.
-func (h hue) on(bg hue, s string) string {
-	switch colourMode {
-	case modeTrue:
-		return fmt.Sprintf("\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm%s\x1b[0m",
-			h.r, h.g, h.b, bg.r, bg.g, bg.b, s)
-	case mode256:
-		return fmt.Sprintf("\x1b[38;5;%d;48;5;%dm%s\x1b[0m", h.x256, bg.x256, s)
-	}
-	return s
-}
-
-// boldOn is the same, with weight.
-func (h hue) boldOn(bg hue, s string) string {
-	switch colourMode {
-	case modeTrue:
-		return fmt.Sprintf("\x1b[1;38;2;%d;%d;%d;48;2;%d;%d;%dm%s\x1b[0m",
-			h.r, h.g, h.b, bg.r, bg.g, bg.b, s)
-	case mode256:
-		return fmt.Sprintf("\x1b[1;38;5;%d;48;5;%dm%s\x1b[0m", h.x256, bg.x256, s)
-	}
-	return s
-}
-
 // colourMode is resolved once, from the environment.
 //
 // FETCHPAPER_COLOR overrides detection; NO_COLOR disables colour entirely, as
@@ -137,10 +113,6 @@ func tagged(s string) string    { return iris.paint(s) }
 func path(s string) string      { return pine.paint(s) }
 func year(s string) string      { return gold.paint(s) }
 func accent(s string) string    { return rose.paint(s) }
-func title(s string) string     { return text.paint(s) }
-func author(s string) string    { return subtle.paint(s) }
-func ident(s string) string     { return foam.paint(s) }
-func folder(s string) string    { return gold.paint(s) }
 
 // Glyphs degrade to ASCII when the locale is not UTF-8, so output stays
 // readable over a plain ssh session.
