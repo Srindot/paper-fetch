@@ -158,6 +158,7 @@ clicking a key in the bar runs it.
 | `t` | edit tags |
 | `c` | citation tree: `l` unfold, `h` fold, `y` copy, `u` link |
 | `w` | the paper's authors: `l` lists their papers |
+| `S` | search all papers and researchers (h-index and the rest) |
 | `r` · `1`–`5` `0` | reading status · rating |
 | `space` `ctrl-a` | mark · mark all |
 | `a` · `d` | attach here · remove / forget |
@@ -197,6 +198,25 @@ instant and works offline (`R` refreshes the branch under the cursor). Papers
 in the tree are matched to your library by DOI, then by title.
 The free tier has a small daily budget shared per network address; if you run
 out, put a free key in `FETCHPAPER_OPENALEX_KEY`.
+
+### Searching everything
+
+`S` searches all published papers, not just yours, through
+[OpenAlex](https://openalex.org) (about 250 million papers, every publisher).
+Type a topic or a researcher's name and press `⏎`. Papers and researchers are
+searched together, and `tab` switches between them.
+
+- **Papers** come most relevant first, with year and citations. Ones you
+  already own are ticked. `l` unfolds a paper into its references, `⏎` opens
+  it in the browser to save with the extension, and `y`/`u` copy it.
+- **Researchers** come with their record: h-index, i10-index, papers,
+  citations, citations per paper over the last two years, institution,
+  topics, ORCID, and a bar chart of citations a year. `l` lists their
+  papers, most cited first.
+- `/` searches again. `esc` closes.
+
+This finds papers; it doesn't download them. Saving still happens in the
+browser, where your university login reaches the PDF.
 
 ### Daily digest
 

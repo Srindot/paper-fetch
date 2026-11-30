@@ -35,6 +35,17 @@ func (b *browser) hints() []hint {
 	case b.typing:
 		return []hint{k("type", "to filter"), k("⏎", "done", 13), k("esc", "clear", 0x1b), k("ctrl-w", "delete word", 23),
 			k("a: j: t: kw:", "author journal tag keyword"), k("y: rt: is: has:", "year rating state present")}
+	case b.searching():
+		return []hint{k("type", "a topic or a researcher's name"), k("⏎", "search", 13), k("ctrl-w", "delete word", 23),
+			k("esc", "cancel", 0x1b)}
+	case b.cites != nil && b.cites.search != nil && b.onAuthorRow():
+		return []hint{k("j k", "move"), k("l", "their papers", 'l'), k("y", "copy name", 'y'),
+			k("u", "copy profile link", 'u'), k("o", "open profile", 'o'), k("s", "Google Scholar", 's'),
+			k("tab", "papers ⇄ researchers", 9), k("/", "new search", '/'), k("esc", "close", 0x1b)}
+	case b.cites != nil && b.cites.search != nil:
+		return []hint{k("j k", "move"), k("l", "unfold references", 'l'), k("y", "copy title — authors", 'y'),
+			k("u", "copy link", 'u'), k("⏎", "open · go to yours", 13), k("s", "Google Scholar", 's'),
+			k("tab", "papers ⇄ researchers", 9), k("/", "new search", '/'), k("esc", "close", 0x1b)}
 	case b.cites != nil && b.onAuthorRow():
 		return []hint{k("j k", "move"), k("l", "their papers", 'l'), k("h", "fold / up", 'h'),
 			k("y", "copy name", 'y'), k("u", "copy profile link", 'u'), k("o", "open profile", 'o'),
@@ -94,7 +105,7 @@ func (b *browser) hints() []hint {
 			k("r", "reading status", 'r'), k("1–5", "rate"), k("esc", "unmark all", 0x1b)}
 	}
 	hs := []hint{k("o", "open in Okular", 'o'), k("l", "details", 'l'), k("y", "copy…", 'y'),
-		k("t", "tags", 't'), k("c", "citation tree", 'c'), k("w", "authors' papers", 'w'), k("r", "read status", 'r'), k("1–5", "rate")}
+		k("t", "tags", 't'), k("c", "citation tree", 'c'), k("w", "authors' papers", 'w'), k("S", "search everything", 'S'), k("r", "read status", 'r'), k("1–5", "rate")}
 	if b.loc == paneProject {
 		hs = append(hs, k("d", "remove from project", 'd'))
 	} else {
@@ -156,4 +167,11 @@ func (b *browser) onAuthorRow() bool {
 	rows := cv.rows()
 	i := cv.cur[cv.tab]
 	return i >= 0 && i < len(rows) && rows[i].n != nil && rows[i].n.author != nil
+}
+
+// searching reports whether a search query is being typed.
+func (b *browser) searching() bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.cites != nil && b.cites.search != nil && b.cites.search.editing
 }

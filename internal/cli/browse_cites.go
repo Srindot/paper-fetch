@@ -52,6 +52,8 @@ type citesView struct {
 
 	authorsLoading bool
 	authorsErr     string
+
+	search *searchState // set when the column is a search of OpenAlex, not one paper's citations
 }
 
 const (
@@ -243,6 +245,9 @@ func (b *browser) citeKey(in []byte) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	cv := b.cites
+	if cv.search != nil && cv.search.editing {
+		return b.searchInput(cv, in)
+	}
 	rows := cv.rows()
 	t := cv.tab
 	if cv.cur[t] >= len(rows) {
@@ -262,6 +267,14 @@ func (b *browser) citeKey(in []byte) int {
 		}
 	}
 	switchTab := func(by int) {
+		if cv.search != nil { // papers ⇄ researchers
+			if cv.tab == tabAuthors {
+				cv.tab = tabRefs
+			} else {
+				cv.tab = tabAuthors
+			}
+			return
+		}
 		cv.tab = (cv.tab + by + len(citeTabs)) % len(citeTabs)
 		b.ensureAuthors(cv)
 	}
@@ -360,6 +373,10 @@ func (b *browser) citeKey(in []byte) int {
 		left()
 	case 9:
 		switchTab(1)
+	case '/', 'S':
+		if cv.search != nil {
+			cv.search.editing = true
+		}
 	case 'c', 'q':
 		b.cites = nil
 	case 'R':
@@ -367,6 +384,8 @@ func (b *browser) citeKey(in []byte) int {
 		if row != nil && row.n != nil && row.n.open && row.n.loaded {
 			row.n.loaded, row.n.children = false, nil
 			b.unfold(row.n, t)
+		} else if cv.search != nil {
+			b.runSearch(cv)
 		} else if t == tabAuthors && cv.set != nil {
 			cv.set.Authors, cv.roots[tabAuthors], cv.authorsErr = nil, nil, ""
 			b.ensureAuthors(cv)
@@ -519,11 +538,21 @@ func (b *browser) drawCites(c *canvas, r rect) {
 	lim := r.x + r.w
 	set := cv.set
 
-	// Tabs: references · cited by, with counts.
+	// Tabs: references · cited by · authors, with counts; papers ·
+	// researchers for a search.
 	x := r.x
-	for i, name := range citeTabs {
+	tabs := citeTabs
+	if cv.search != nil {
+		tabs = []string{"papers", "", "researchers"}
+	}
+	for i, name := range tabs {
+		if name == "" {
+			continue
+		}
 		n := ""
-		if set != nil {
+		if sr := cv.search; sr != nil && sr.ran != "" {
+			n = fmt.Sprint(len(cv.roots[i]))
+		} else if set != nil {
 			switch i {
 			case tabRefs:
 				n = fmt.Sprint(len(set.References))
@@ -552,7 +581,11 @@ func (b *browser) drawCites(c *canvas, r rect) {
 		}
 		x++
 	}
-	c.put(r.x, r.y+1, clipText(cv.it.e.Title, r.w), fgs(subtle), lim)
+	if sr := cv.search; sr != nil {
+		b.drawSearchLine(c, r, sr, cv.tab)
+	} else {
+		c.put(r.x, r.y+1, clipText(cv.it.e.Title, r.w), fgs(subtle), lim)
+	}
 
 	// The details of the selected paper sit at the bottom; the tree takes
 	// the rest.
@@ -564,8 +597,31 @@ func (b *browser) drawCites(c *canvas, r rect) {
 	case r.h < 22:
 		detailH = 4
 	}
+	// A researcher's record needs more room than a paper's.
+	if rs := cv.rows(); len(rs) > 0 && r.h >= 24 {
+		if n := rs[max(0, min(len(rs)-1, cv.cur[cv.tab]))].n; n != nil && n.author != nil {
+			detailH = 9
+		}
+	}
 	body := rect{r.x, r.y + 3, r.w, r.h - 3 - detailH}
-	switch {
+	switch sr := cv.search; {
+	case sr != nil && sr.loading:
+		c.put(body.x, body.y, spinner[0]+" searching OpenAlex…", fgs(gold), lim)
+		return
+	case sr != nil && sr.err != "":
+		y := body.y
+		for _, line := range wrapLines(sr.err, r.w, 4) {
+			c.put(body.x, y, line, fgs(love), lim)
+			y++
+		}
+		c.put(body.x, y+1, "/ to search again · esc to close", fgs(muted), lim)
+		return
+	case sr != nil && sr.ran == "":
+		for i, line := range wrapLines("Type a topic (distributed MPC for multi-robot systems) or a researcher's name, then ⏎. "+
+			"Papers and researchers are searched together; tab switches between them.", r.w, 6) {
+			c.put(body.x, body.y+i, line, fgs(muted), lim)
+		}
+		return
 	case cv.loading:
 		c.put(body.x, body.y, spinner[0]+" asking OpenAlex…", fgs(gold), lim)
 		return
@@ -589,10 +645,14 @@ func (b *browser) drawCites(c *canvas, r rect) {
 	rows := cv.rows()
 	if len(rows) == 0 {
 		msg := "OpenAlex lists no references for this paper."
-		switch cv.tab {
-		case tabCitedBy:
+		switch {
+		case cv.search != nil && cv.tab == tabAuthors:
+			msg = "No researcher by that name. / to search again."
+		case cv.search != nil:
+			msg = "No paper matches. / to search again."
+		case cv.tab == tabCitedBy:
 			msg = "Nothing cites this paper yet, as far as OpenAlex knows."
-		case tabAuthors:
+		case cv.tab == tabAuthors:
 			msg = "OpenAlex lists no authors for this paper."
 		}
 		for i, line := range wrapLines(msg, r.w, 3) {
@@ -729,28 +789,7 @@ func (b *browser) drawCites(c *canvas, r rect) {
 		c.put(r.x, dy, strings.Repeat("─", r.w), fgs(highlight), lim)
 	}
 	if cur := rows[cv.cur[t]]; cur.n != nil && cur.n.author != nil && detailH > 0 {
-		a := cur.n.author
-		y := dy + 1
-		c.put(r.x, y, clipText(a.Name, r.w), fgb(iris), lim)
-		y++
-		if a.Institution != "" && y < r.y+r.h {
-			c.put(r.x, y, clipText(a.Institution, r.w), fgs(subtle), lim)
-			y++
-		}
-		var facts []string
-		if a.Works > 0 {
-			facts = append(facts, fmt.Sprintf("%d papers", a.Works))
-		}
-		if a.Cited > 0 {
-			facts = append(facts, fmt.Sprintf("cited %d", a.Cited))
-		}
-		if len(facts) > 0 && y < r.y+r.h {
-			c.put(r.x, y, strings.Join(facts, " · "), fgs(muted), lim)
-			y++
-		}
-		if y < r.y+r.h {
-			c.put(r.x, y, "l lists their papers, most cited first", fgs(pine), lim)
-		}
+		b.drawResearcher(c, rect{r.x, dy + 1, r.w, r.y + r.h - dy - 1}, cur.n)
 	} else if cur := rows[cv.cur[t]]; cur.n != nil && detailH > 0 {
 		w := cur.n.w
 		it := owned.of(w)

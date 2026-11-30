@@ -976,6 +976,9 @@ func (b *browser) drawStatus(c *canvas) {
 		mode, mh = "TAGS", iris
 	case b.cites != nil:
 		mode, mh = "CITATIONS", gold
+		if b.cites.search != nil {
+			mode = "SEARCH"
+		}
 	}
 
 	count := plural(b.rowCount(), "paper")
@@ -1089,6 +1092,7 @@ var helpKeys = [][2]string{
 	{"t", "edit tags — tab completes from tags you use"},
 	{"c", "citation tree · l unfolds · y copies title—authors · u the link"},
 	{"w", "who wrote it · l on an author lists their papers, yours ticked"},
+	{"S", "search all papers and researchers · tab switches · h-index and the rest on a researcher"},
 	{"gd", "digest: today's arXiv under your tags · l folds · f one topic · a seen too · R refresh"},
 	{"a", "attach to this directory's shelf"},
 	{"d", "remove from project · forget from library"},

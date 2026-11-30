@@ -58,6 +58,81 @@ type Author struct {
 	Institution string `json:"institution,omitempty"`
 	Works       int    `json:"works_count,omitempty"`
 	Cited       int    `json:"cited_by_count,omitempty"`
+
+	// The record, for whoever wants it.
+	Country     string      `json:"country,omitempty"`
+	ORCID       string      `json:"orcid,omitempty"`
+	HIndex      int         `json:"h_index,omitempty"`
+	I10         int         `json:"i10_index,omitempty"`
+	MeanCited2y float64     `json:"mean_cited_2y,omitempty"` // citations per paper of the last two years
+	Topics      []string    `json:"topics,omitempty"`        // what they write about, most first
+	Years       []YearCount `json:"years,omitempty"`         // oldest first
+}
+
+// YearCount is one year of a researcher's record.
+type YearCount struct {
+	Year  int `json:"year"`
+	Works int `json:"works"`
+	Cited int `json:"cited"`
+}
+
+// authorFields is what is asked of OpenAlex about a researcher.
+const authorFields = "id,display_name,orcid,works_count,cited_by_count,summary_stats,last_known_institutions,topics,counts_by_year"
+
+type rawAuthor struct {
+	ID    string `json:"id"`
+	Name  string `json:"display_name"`
+	ORCID string `json:"orcid"`
+	Works int    `json:"works_count"`
+	Cited int    `json:"cited_by_count"`
+	Stats struct {
+		HIndex int     `json:"h_index"`
+		I10    int     `json:"i10_index"`
+		Mean2y float64 `json:"2yr_mean_citedness"`
+	} `json:"summary_stats"`
+	Institutions []struct {
+		Name    string `json:"display_name"`
+		Country string `json:"country_code"`
+	} `json:"last_known_institutions"`
+	Topics []struct {
+		Name string `json:"display_name"`
+	} `json:"topics"`
+	Years []struct {
+		Year  int `json:"year"`
+		Works int `json:"works_count"`
+		Cited int `json:"cited_by_count"`
+	} `json:"counts_by_year"`
+}
+
+// fill copies the record onto an author, keeping what is already known.
+func (r rawAuthor) fill(a *Author) {
+	if a.Name == "" {
+		a.Name = r.Name
+	}
+	if a.ID == "" {
+		a.ID = shortID(r.ID)
+	}
+	a.Works, a.Cited = r.Works, r.Cited
+	a.ORCID = strings.TrimPrefix(r.ORCID, "https://orcid.org/")
+	a.HIndex, a.I10, a.MeanCited2y = r.Stats.HIndex, r.Stats.I10, r.Stats.Mean2y
+	if len(r.Institutions) > 0 {
+		if a.Institution == "" {
+			a.Institution = r.Institutions[0].Name
+		}
+		a.Country = r.Institutions[0].Country
+	}
+	a.Topics = nil
+	for i, t := range r.Topics {
+		if i == 5 {
+			break
+		}
+		a.Topics = append(a.Topics, t.Name)
+	}
+	a.Years = nil
+	for _, y := range r.Years {
+		a.Years = append(a.Years, YearCount{y.Year, y.Works, y.Cited})
+	}
+	sort.Slice(a.Years, func(i, j int) bool { return a.Years[i].Year < a.Years[j].Year })
 }
 
 // Link is the author's OpenAlex profile.
@@ -108,32 +183,78 @@ func AuthorsOf(workID string) ([]Author, error) {
 		return out, nil
 	}
 
-	// The counts are a nicety; the list is useful without them.
+	// The record is a nicety; the list is useful without it.
 	var page struct {
-		Results []struct {
-			ID    string `json:"id"`
-			Works int    `json:"works_count"`
-			Cited int    `json:"cited_by_count"`
-		} `json:"results"`
+		Results []rawAuthor `json:"results"`
 	}
 	for start := 0; start < len(ids); start += 50 {
 		end := min(start+50, len(ids))
 		if err := get("/authors", url.Values{
 			"filter":   {"openalex:" + strings.Join(ids[start:end], "|")},
 			"per-page": {"50"},
-			"select":   {"id,works_count,cited_by_count"},
+			"select":   {authorFields},
 		}, &page); err != nil {
 			break
 		}
 		for _, r := range page.Results {
 			for i := range out {
 				if out[i].ID == shortID(r.ID) {
-					out[i].Works, out[i].Cited = r.Works, r.Cited
+					r.fill(&out[i])
 				}
 			}
 		}
 	}
 	return out, nil
+}
+
+// SearchWorks finds papers on a topic across everything OpenAlex indexes,
+// most relevant first, with how many match in all.
+func SearchWorks(query string) ([]Work, int, error) {
+	var page struct {
+		Meta struct {
+			Count int `json:"count"`
+		} `json:"meta"`
+		Results []rawWork `json:"results"`
+	}
+	err := get("/works", url.Values{
+		"search":   {query},
+		"per-page": {"50"},
+		"select":   {workFields},
+	}, &page)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]Work, 0, len(page.Results))
+	for _, w := range page.Results {
+		out = append(out, w.work())
+	}
+	return out, page.Meta.Count, nil
+}
+
+// SearchAuthors finds researchers by name, most relevant first, with their
+// records.
+func SearchAuthors(query string) ([]Author, int, error) {
+	var page struct {
+		Meta struct {
+			Count int `json:"count"`
+		} `json:"meta"`
+		Results []rawAuthor `json:"results"`
+	}
+	err := get("/authors", url.Values{
+		"search":   {query},
+		"per-page": {"25"},
+		"select":   {authorFields},
+	}, &page)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]Author, 0, len(page.Results))
+	for _, r := range page.Results {
+		var a Author
+		r.fill(&a)
+		out = append(out, a)
+	}
+	return out, page.Meta.Count, nil
 }
 
 // ErrNoIdentifier means there is nothing to look the paper up by.

@@ -139,6 +139,8 @@ func (b *browser) key(in []byte) int {
 		if !b.listingPapers() {
 			b.jumpRoot(0) // search finds papers, so go where papers are
 		}
+	case 'S':
+		b.openSearch() // everything published, not just yours
 	case 's':
 		b.sort = (b.sort + 1) % sortMode(len(sortNames))
 		b.refilter()
@@ -241,6 +243,8 @@ func (b *browser) focusKey(in []byte) int {
 	case 'w':
 		b.focus = false
 		b.openCites(tabAuthors)
+	case 'S':
+		b.openSearch()
 	case '0', '1', '2', '3', '4', '5':
 		b.setRating(int(in[0] - '0'))
 	case 'p':

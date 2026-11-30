@@ -153,3 +153,45 @@ func TestAuthorsAndTheirPapers(t *testing.T) {
 		t.Errorf("cached works = %+v, %v", ws, err)
 	}
 }
+
+func TestSearchFindsPapersAndResearchersWithTheirRecord(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("search") != "brendan englot" {
+			t.Errorf("search = %q", q.Get("search"))
+		}
+		switch r.URL.Path {
+		case "/works":
+			w.Write([]byte(`{"meta":{"count":120},"results":[{"id":"https://openalex.org/W1","title":"Sampling-based belief space planning","publication_year":2019,"cited_by_count":40}]}`))
+		case "/authors":
+			w.Write([]byte(`{"meta":{"count":1},"results":[{"id":"https://openalex.org/A5044251670","display_name":"Brendan Englot",
+				"orcid":"https://orcid.org/0000-0002-7966-2917","works_count":109,"cited_by_count":9986,
+				"summary_stats":{"2yr_mean_citedness":3.5,"h_index":33,"i10_index":65},
+				"last_known_institutions":[{"display_name":"Stevens Institute of Technology","country_code":"US"}],
+				"topics":[{"display_name":"Robotics and Sensor-Based Localization"},{"display_name":"Underwater Vehicles"}],
+				"counts_by_year":[{"year":2025,"works_count":9,"cited_by_count":1400},{"year":2024,"works_count":11,"cited_by_count":1300}]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+
+	ws, n, err := SearchWorks("brendan englot")
+	if err != nil || n != 120 || len(ws) != 1 || ws[0].Title != "Sampling-based belief space planning" {
+		t.Fatalf("works = %+v, %d, %v", ws, n, err)
+	}
+	as, n, err := SearchAuthors("brendan englot")
+	if err != nil || n != 1 || len(as) != 1 {
+		t.Fatalf("authors = %+v, %d, %v", as, n, err)
+	}
+	a := as[0]
+	if a.ID != "A5044251670" || a.HIndex != 33 || a.I10 != 65 || a.Works != 109 || a.Cited != 9986 ||
+		a.MeanCited2y != 3.5 || a.ORCID != "0000-0002-7966-2917" || a.Institution != "Stevens Institute of Technology" ||
+		a.Country != "US" || len(a.Topics) != 2 {
+		t.Errorf("record = %+v", a)
+	}
+	if len(a.Years) != 2 || a.Years[0].Year != 2024 {
+		t.Errorf("years should be oldest first: %+v", a.Years)
+	}
+}
