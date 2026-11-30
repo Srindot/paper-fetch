@@ -39,7 +39,7 @@ func TestSearchTypesAQueryAndShowsAResearchersRecord(t *testing.T) {
 		Name: "Brendan Englot", ID: "A1", Institution: "Stevens Institute of Technology", Country: "US",
 		Works: 109, Cited: 9986, HIndex: 33, I10: 65, MeanCited2y: 3.5, ORCID: "0000-0002-7966-2917",
 		Topics: []string{"Robotics and Sensor-Based Localization"},
-		Years:  []citations.YearCount{{2023, 10, 900}, {2024, 11, 1300}, {2025, 9, 1400}},
+		Years:  []citations.YearCount{{Year: 2023, Works: 10, Cited: 900}, {Year: 2024, Works: 11, Cited: 1300}, {Year: 2025, Works: 9, Cited: 1400}},
 	}})
 
 	c := newCanvas(90, 34)
